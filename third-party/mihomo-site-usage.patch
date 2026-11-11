@@ -1,0 +1,471 @@
+diff --git a/hub/route/server.go b/hub/route/server.go
+index 6d37d48..20a65e7 100644
+--- a/hub/route/server.go
++++ b/hub/route/server.go
+@@ -9,6 +9,7 @@ import (
+ 	"os"
+ 	"path/filepath"
+ 	"runtime/debug"
++	"strconv"
+ 	"strings"
+ 	"syscall"
+ 	"time"
+@@ -123,6 +124,7 @@ func router(isDebug bool, secret string, dohServer string, cors Cors) *chi.Mux {
+ 		r.Get("/", hello)
+ 		r.Get("/logs", getLogs)
+ 		r.Get("/traffic", traffic)
++		r.Get("/site-usage", siteUsage)
+ 		r.Get("/memory", memory)
+ 		r.Get("/version", version)
+ 		r.Mount("/configs", configRouter())
+@@ -368,6 +370,17 @@ func hello(w http.ResponseWriter, r *http.Request) {
+ 	render.JSON(w, r, render.M{"hello": "mihomo"})
+ }
+ 
++func siteUsage(w http.ResponseWriter, r *http.Request) {
++	ack, err := strconv.ParseUint(r.URL.Query().Get("ack"), 10, 64)
++	if err != nil {
++		render.Status(r, http.StatusBadRequest)
++		render.JSON(w, r, ErrBadRequest)
++		return
++	}
++	w.Header().Set("Cache-Control", "no-store")
++	render.JSON(w, r, statistic.DefaultManager.SiteUsage(ack))
++}
++
+ func traffic(w http.ResponseWriter, r *http.Request) {
+ 	var wsConn net.Conn
+ 	if r.Header.Get("Upgrade") == "websocket" {
+diff --git a/tunnel/connection.go b/tunnel/connection.go
+index 3a66a76..e35472e 100644
+--- a/tunnel/connection.go
++++ b/tunnel/connection.go
+@@ -151,12 +151,20 @@ func (s *packetSender) Close() {
+ 
+ func (s *packetSender) DoSniff(metadata *C.Metadata) error { return nil }
+ 
+-func handleUDPToRemote(packet C.UDPPacket, pc C.PacketConn, addr *net.UDPAddr) error {
++func handleUDPToRemote(packet C.PacketAdapter, pc C.PacketConn, addr *net.UDPAddr) error {
+ 	if addr == nil {
+ 		return errors.New("udp addr invalid")
+ 	}
+ 
+-	if _, err := pc.WriteTo(packet.Data(), addr); err != nil {
++	var err error
++	if tracked, ok := pc.(interface {
++		WriteToDestination([]byte, net.Addr, *C.Metadata) (int, error)
++	}); ok {
++		_, err = tracked.WriteToDestination(packet.Data(), addr, packet.Metadata())
++	} else {
++		_, err = pc.WriteTo(packet.Data(), addr)
++	}
++	if err != nil {
+ 		return err
+ 	}
+ 	// reset timeout
+diff --git a/tunnel/statistic/manager.go b/tunnel/statistic/manager.go
+index c69746d..aa55a7c 100644
+--- a/tunnel/statistic/manager.go
++++ b/tunnel/statistic/manager.go
+@@ -26,6 +26,7 @@ func init() {
+ }
+ 
+ type Manager struct {
++	siteUsage     siteMeter
+ 	connections   xsync.Map[string, Tracker]
+ 	uploadTemp    atomic.Int64
+ 	downloadTemp  atomic.Int64
+diff --git a/tunnel/statistic/site_usage.go b/tunnel/statistic/site_usage.go
+new file mode 100644
+index 0000000..90c0b9d
+--- /dev/null
++++ b/tunnel/statistic/site_usage.go
+@@ -0,0 +1,150 @@
++package statistic
++
++import (
++	"fmt"
++	"net/netip"
++	"strings"
++	"sync"
++	"time"
++
++	C "github.com/metacubex/mihomo/constant"
++	"golang.org/x/net/idna"
++)
++
++// SiteUsage holds interval deltas until the single local controller consumer
++// acknowledges a batch. Closing a connection cannot discard its final counters.
++type siteMeter struct {
++	sync.Mutex
++	pending map[siteKey]*siteRow
++	sent    siteBatch
++}
++
++type siteDestination struct {
++	host  string
++	route string
++}
++type siteKey struct {
++	siteDestination
++	year  int
++	month time.Month
++}
++type siteRow struct {
++	Host     string  `json:"host"`
++	Route    string  `json:"route"`
++	Direct   bool    `json:"direct"`
++	Month    string  `json:"month"`
++	Count    int64   `json:"count"`
++	LastSeen float64 `json:"last_seen"`
++	Upload   int64   `json:"upload"`
++	Download int64   `json:"download"`
++}
++type siteBatch struct {
++	ID   uint64     `json:"id"`
++	Rows []*siteRow `json:"rows"`
++}
++
++func destinationHost(metadata *C.Metadata) string {
++	host := metadata.RuleHost()
++	if host == "" && metadata.DstIP.IsValid() {
++		host = metadata.DstIP.String()
++	}
++	return cleanSiteHost(host)
++}
++
++// Do not retain paths, queries, credentials or malformed hosts submitted by
++// local applications in place of an HTTP CONNECT / SOCKS hostname.
++func cleanSiteHost(host string) string {
++	if ip, err := netip.ParseAddr(host); err == nil {
++		return ip.WithZone("").Unmap().String()
++	}
++	host, err := idna.ToASCII(strings.TrimSuffix(host, "."))
++	if err != nil || len(host) > 253 {
++		return ""
++	}
++	host = strings.ToLower(host)
++	for _, label := range strings.Split(host, ".") {
++		if len(label) == 0 || len(label) > 63 {
++			return ""
++		}
++		for _, c := range label {
++			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
++				return ""
++			}
++		}
++	}
++	return host
++}
++
++func (m *Manager) siteUpload(dest siteDestination, size int64) {
++	m.PushUploaded(size)
++	m.siteUsage.add(dest, 0, size, 0)
++}
++func (m *Manager) siteDownload(dest siteDestination, size int64) {
++	m.PushDownloaded(size)
++	m.siteUsage.add(dest, 0, 0, size)
++}
++
++func (m *siteMeter) add(dest siteDestination, count, up, down int64) {
++	if count == 0 && up == 0 && down == 0 {
++		return
++	}
++	// The core uses synthetic connections for rejection. These did not reach a site.
++	if dest.route == "REJECT" || dest.route == "REJECT-DROP" {
++		if up == 0 && down == 0 {
++			return
++		}
++		dest.host, count = "", 0
++	}
++	now := time.Now()
++	year, month, _ := now.Date()
++	key := siteKey{dest, year, month}
++	m.Lock()
++	defer m.Unlock()
++	if m.pending == nil {
++		m.pending = make(map[siteKey]*siteRow)
++	}
++	row := m.pending[key]
++	if row == nil {
++		// During a very long controller outage, retain overflow bytes in an
++		// explicit unattributed bucket with the correct direct/proxy split.
++		if len(m.pending) >= 16384 {
++			key.host = ""
++			if key.route != "DIRECT" && key.route != "REJECT" && key.route != "REJECT-DROP" {
++				key.route = ""
++			}
++			row = m.pending[key]
++		}
++		if row == nil {
++			row = &siteRow{Host: key.host, Route: key.route, Direct: key.route == "DIRECT",
++				Month: fmt.Sprintf("%04d-%02d", year, month)}
++			m.pending[key] = row
++		}
++	}
++	row.Count += count
++	row.Upload += up
++	row.Download += down
++	stamp := float64(now.Unix()) + float64(now.Nanosecond())/1e9
++	if stamp > row.LastSeen {
++		row.LastSeen = stamp
++	}
++}
++
++func (m *Manager) SiteUsage(ack uint64) siteBatch {
++	s := &m.siteUsage
++	s.Lock()
++	defer s.Unlock()
++	if ack != s.sent.ID {
++		return s.sent
++	}
++	if len(s.pending) == 0 {
++		s.sent.Rows = []*siteRow{}
++		return s.sent
++	}
++	rows := make([]*siteRow, 0, len(s.pending))
++	for _, row := range s.pending {
++		rows = append(rows, row)
++	}
++	s.pending = nil
++	s.sent = siteBatch{ID: ack + 1, Rows: rows}
++	return s.sent
++}
+diff --git a/tunnel/statistic/tracker.go b/tunnel/statistic/tracker.go
+index 2fbb1cf..37f16f1 100644
+--- a/tunnel/statistic/tracker.go
++++ b/tunnel/statistic/tracker.go
+@@ -22,6 +22,7 @@ type Tracker interface {
+ }
+ 
+ type TrackerInfo struct {
++	site          siteDestination
+ 	UUID          uuid.UUID    `json:"id"`
+ 	Metadata      *C.Metadata  `json:"metadata"`
+ 	UploadTotal   atomic.Int64 `json:"upload"`
+@@ -53,7 +54,7 @@ func (tt *tcpTracker) Read(b []byte) (int, error) {
+ 	n, err := tt.Conn.Read(b)
+ 	download := int64(n)
+ 	if tt.pushToManager {
+-		tt.manager.PushDownloaded(download)
++		tt.manager.siteDownload(tt.site, download)
+ 	}
+ 	tt.DownloadTotal.Add(download)
+ 	return n, err
+@@ -63,7 +64,7 @@ func (tt *tcpTracker) ReadBuffer(buffer *buf.Buffer) (err error) {
+ 	err = tt.Conn.ReadBuffer(buffer)
+ 	download := int64(buffer.Len())
+ 	if tt.pushToManager {
+-		tt.manager.PushDownloaded(download)
++		tt.manager.siteDownload(tt.site, download)
+ 	}
+ 	tt.DownloadTotal.Add(download)
+ 	return
+@@ -72,7 +73,7 @@ func (tt *tcpTracker) ReadBuffer(buffer *buf.Buffer) (err error) {
+ func (tt *tcpTracker) UnwrapReader() (io.Reader, []N.CountFunc) {
+ 	return tt.Conn, []N.CountFunc{func(download int64) {
+ 		if tt.pushToManager {
+-			tt.manager.PushDownloaded(download)
++			tt.manager.siteDownload(tt.site, download)
+ 		}
+ 		tt.DownloadTotal.Add(download)
+ 	}}
+@@ -82,7 +83,7 @@ func (tt *tcpTracker) Write(b []byte) (int, error) {
+ 	n, err := tt.Conn.Write(b)
+ 	upload := int64(n)
+ 	if tt.pushToManager {
+-		tt.manager.PushUploaded(upload)
++		tt.manager.siteUpload(tt.site, upload)
+ 	}
+ 	tt.UploadTotal.Add(upload)
+ 	return n, err
+@@ -92,7 +93,7 @@ func (tt *tcpTracker) WriteBuffer(buffer *buf.Buffer) (err error) {
+ 	upload := int64(buffer.Len())
+ 	err = tt.Conn.WriteBuffer(buffer)
+ 	if tt.pushToManager {
+-		tt.manager.PushUploaded(upload)
++		tt.manager.siteUpload(tt.site, upload)
+ 	}
+ 	tt.UploadTotal.Add(upload)
+ 	return
+@@ -101,7 +102,7 @@ func (tt *tcpTracker) WriteBuffer(buffer *buf.Buffer) (err error) {
+ func (tt *tcpTracker) UnwrapWriter() (io.Writer, []N.CountFunc) {
+ 	return tt.Conn, []N.CountFunc{func(upload int64) {
+ 		if tt.pushToManager {
+-			tt.manager.PushUploaded(upload)
++			tt.manager.siteUpload(tt.site, upload)
+ 		}
+ 		tt.UploadTotal.Add(upload)
+ 	}}
+@@ -136,6 +137,8 @@ func NewTCPTracker(conn C.Conn, manager *Manager, metadata *C.Metadata, rule C.R
+ 	}
+ 
+ 	if pushToManager {
++		t.site = siteDestination{destinationHost(metadata), t.Chain.Last()}
++		manager.siteUsage.add(t.site, 1, uploadTotal, downloadTotal)
+ 		if uploadTotal > 0 {
+ 			manager.PushUploaded(uploadTotal)
+ 		}
+@@ -154,6 +157,7 @@ func NewTCPTracker(conn C.Conn, manager *Manager, metadata *C.Metadata, rule C.R
+ }
+ 
+ type udpTracker struct {
++	sitePeers    udpSitePeers
+ 	C.PacketConn `json:"-"`
+ 	*TrackerInfo
+ 	manager *Manager
+@@ -172,31 +176,19 @@ func (ut *udpTracker) Info() *TrackerInfo {
+ func (ut *udpTracker) ReadFrom(b []byte) (int, net.Addr, error) {
+ 	n, addr, err := ut.PacketConn.ReadFrom(b)
+ 	download := int64(n)
+-	if ut.pushToManager {
+-		ut.manager.PushDownloaded(download)
+-	}
+-	ut.DownloadTotal.Add(download)
++	ut.recordDownload(addr, download)
+ 	return n, addr, err
+ }
+ 
+ func (ut *udpTracker) WaitReadFrom() (data []byte, put func(), addr net.Addr, err error) {
+ 	data, put, addr, err = ut.PacketConn.WaitReadFrom()
+ 	download := int64(len(data))
+-	if ut.pushToManager {
+-		ut.manager.PushDownloaded(download)
+-	}
+-	ut.DownloadTotal.Add(download)
++	ut.recordDownload(addr, download)
+ 	return
+ }
+ 
+ func (ut *udpTracker) WriteTo(b []byte, addr net.Addr) (int, error) {
+-	n, err := ut.PacketConn.WriteTo(b, addr)
+-	upload := int64(n)
+-	if ut.pushToManager {
+-		ut.manager.PushUploaded(upload)
+-	}
+-	ut.UploadTotal.Add(upload)
+-	return n, err
++	return ut.WriteToDestination(b, addr, nil)
+ }
+ 
+ func (ut *udpTracker) Close() error {
+@@ -228,6 +220,8 @@ func NewUDPTracker(conn C.PacketConn, manager *Manager, metadata *C.Metadata, ru
+ 	}
+ 
+ 	if pushToManager {
++		ut.site = siteDestination{destinationHost(metadata), ut.Chain.Last()}
++		manager.siteUsage.add(ut.site, 0, uploadTotal, downloadTotal)
+ 		if uploadTotal > 0 {
+ 			manager.PushUploaded(uploadTotal)
+ 		}
+diff --git a/tunnel/statistic/udp_sites.go b/tunnel/statistic/udp_sites.go
+new file mode 100644
+index 0000000..753dbaf
+--- /dev/null
++++ b/tunnel/statistic/udp_sites.go
+@@ -0,0 +1,105 @@
++package statistic
++
++import (
++	"net"
++	"net/netip"
++	"sync"
++
++	C "github.com/metacubex/mihomo/constant"
++)
++
++// A single SOCKS5 UDP association may send to several destinations through the
++// same Mihomo outbound. Learn each actual peer without changing its NAT key.
++type udpSitePeers struct {
++	sync.Mutex
++	replies map[netip.AddrPort]string
++	visited map[udpSitePeer]struct{}
++}
++
++type udpSitePeer struct {
++	address netip.AddrPort
++	host    string
++}
++
++func udpAddress(addr net.Addr) netip.AddrPort {
++	if udp, ok := addr.(*net.UDPAddr); ok && udp != nil {
++		peer := udp.AddrPort()
++		return netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port())
++	}
++	return netip.AddrPort{}
++}
++
++func (p *udpSitePeers) observe(peer netip.AddrPort, host string) int64 {
++	if !peer.IsValid() {
++		return 0
++	}
++	p.Lock()
++	defer p.Unlock()
++	if p.replies == nil {
++		p.replies = make(map[netip.AddrPort]string)
++		p.visited = make(map[udpSitePeer]struct{})
++	}
++	previous, exists := p.replies[peer]
++	if exists && previous != host {
++		// Responses only identify an IP:port. Shared endpoints cannot reveal
++		// which of multiple original domains originated a particular reply.
++		p.replies[peer] = ""
++	} else if !exists && len(p.replies) < 512 {
++		p.replies[peer] = host
++	}
++	key := udpSitePeer{peer, host}
++	if _, seen := p.visited[key]; seen || len(p.visited) >= 512 {
++		return 0
++	}
++	p.visited[key] = struct{}{}
++	return 1
++}
++
++func (p *udpSitePeers) replyHost(peer netip.AddrPort) string {
++	if !peer.IsValid() {
++		return ""
++	}
++	p.Lock()
++	host := p.replies[peer]
++	p.Unlock()
++	if host != "" {
++		return host
++	}
++	return peer.Addr().String()
++}
++
++func (ut *udpTracker) recordDownload(addr net.Addr, downloaded int64) {
++	if ut.pushToManager && downloaded > 0 {
++		dest := siteDestination{ut.sitePeers.replyHost(udpAddress(addr)), ut.site.route}
++		ut.manager.siteDownload(dest, downloaded)
++	}
++	ut.DownloadTotal.Add(downloaded)
++}
++
++func (ut *udpTracker) WriteToDestination(b []byte, addr net.Addr, metadata *C.Metadata) (int, error) {
++	var dest siteDestination
++	var count int64
++	if ut.pushToManager {
++		peer := udpAddress(addr)
++		dest.route = ut.site.route
++		if metadata != nil {
++			dest.host = destinationHost(metadata)
++		} else if peer.IsValid() {
++			dest.host = peer.Addr().String()
++		}
++		// Install the reverse mapping before writing: a reply can arrive
++		// concurrently, before the WriteTo call returns.
++		count = ut.sitePeers.observe(peer, dest.host)
++	}
++	n, err := ut.PacketConn.WriteTo(b, addr)
++	upload := int64(n)
++	if ut.pushToManager {
++		ut.manager.PushUploaded(upload)
++		if n == 0 && err != nil {
++			count = 0
++		}
++		ut.manager.siteUsage.add(dest, count, upload, 0)
++	}
++	ut.UploadTotal.Add(upload)
++	return n, err
++}

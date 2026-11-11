@@ -1,0 +1,14 @@
+Mihomo Meta v1.19.33-relaypilot.1, Windows amd64 v2, with_gvisor
+Distributed under GNU GPL v3. See Mihomo-LICENSE.txt.
+
+Upstream source and embedded upstream license:
+https://github.com/MetaCubeX/mihomo/tree/3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
+mihomo-upstream.zip is the unmodified source archive for that commit.
+mihomo-site-usage.patch contains all RelayPilot changes. The patch records
+per-destination upload and download counts at the existing Mihomo transfer hooks
+and exposes acknowledgement-based snapshots on the authenticated controller.
+
+Rebuild from this directory with Git and Go 1.26.10 for Windows amd64:
+  .\rebuild-mihomo.ps1
+The Go tool verifies dependencies using the upstream go.sum.
+SHA-256 (mihomo.exe): 1cff3d87f91d73de76892a92081642eab7b22ea3586287bfaaedf5f4ef465a24

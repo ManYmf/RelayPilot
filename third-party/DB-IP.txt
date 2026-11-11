@@ -1,0 +1,11 @@
+IP Geolocation by DB-IP (https://db-ip.com/)
+
+Country.mmdb is DB-IP's IP to Country Lite database, November 2026.
+It is distributed unmodified, after decompressing and renaming the file.
+The database is licensed under the Creative Commons Attribution 4.0
+International License (CC BY 4.0).
+
+Source: https://db-ip.com/db/download/ip-to-country-lite
+License: https://creativecommons.org/licenses/by/4.0/
+Download: https://download.db-ip.com/free/dbip-country-lite-2026-11.mmdb.gz
+SHA-256 (Country.mmdb): 145ce5dfb812d8de28547e6289bb5c5f8b3df2f1dea21d324d5b575e0431311f

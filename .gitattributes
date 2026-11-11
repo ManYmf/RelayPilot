@@ -1,0 +1,6 @@
+* text=auto
+*.mmdb binary
+*.zip binary
+# Apply to the pinned upstream source byte-for-byte with git apply.
+*.patch -text
+public_suffix_list.dat -text
