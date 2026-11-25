@@ -1,0 +1,65 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "identifier": "app.relaypilot.preview",
+  "bundle": {
+    "targets": [
+      "nsis"
+    ],
+    "windows": {
+      "certificateThumbprint": null,
+      "digestAlgorithm": "sha256",
+      "timestampUrl": "",
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "displayLanguageSelector": true,
+        "installerIcon": "icons/icon.ico",
+        "languages": [
+          "SimpChinese",
+          "English",
+          "Russian"
+        ],
+        "installMode": "perMachine",
+        "installerHooks": "./packages/windows/policydesk-hooks.nsh"
+      }
+    },
+    "publisher": "RelayPilot",
+    "homepage": "https://github.com/ManYmf/RelayPilot",
+    "shortDescription": "RelayPilot",
+    "longDescription": "RelayPilot desktop client with policy routing and site usage",
+    "createUpdaterArtifacts": false,
+    "resources": {
+      "resources/": "resources/",
+      "../LICENSE": "LICENSE.txt"
+    },
+    "useLocalToolsDir": true
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "capabilities": [
+        "desktop-capability",
+        "desktop-windows-capability",
+        "migrated"
+      ]
+    }
+  },
+  "productName": "RelayPilot",
+  "mainBinaryName": "RelayPilotDesk",
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": []
+    },
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "relaypilot",
+          "relaypilot-preview"
+        ]
+      }
+    }
+  }
+}

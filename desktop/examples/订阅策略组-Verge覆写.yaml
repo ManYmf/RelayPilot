@@ -1,0 +1,31 @@
+# Clash Verge Rev：在某一份订阅的「编辑代理组」中切换到 YAML 编辑器。
+# 如果已有自己的覆写，请只把下面 append 内的条目追加到已有 append 列表。
+# 这四个组使用订阅的实际节点，包含 proxy-providers 提供的节点。
+# 将“策略中心 · 出口”加入一条现有规则所使用的手选组，选中它即可接管相应新连接。
+prepend: []
+append:
+  - name: 策略中心 · 自动测速
+    type: url-test
+    include-all: true
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+  - name: 策略中心 · 故障转移
+    type: fallback
+    include-all: true
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+  - name: 策略中心 · 负载均衡
+    type: load-balance
+    include-all: true
+    strategy: consistent-hashing
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+  - name: 策略中心 · 出口
+    type: select
+    proxies:
+      - 策略中心 · 自动测速
+      - 策略中心 · 故障转移
+      - 策略中心 · 负载均衡
+    include-all: true
+delete: []

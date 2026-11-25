@@ -1,0 +1,23 @@
+# 在「订阅 → 导入配置与策略组」选择本文件，然后挂接到已有手选组。
+proxy-groups:
+  - name: 策略中心 · 出口
+    type: select
+    proxies: [策略中心 · 自动测速, 策略中心 · 故障转移, 策略中心 · 负载均衡]
+    include-all: true
+  - name: 策略中心 · 自动测速
+    type: url-test
+    include-all: true
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+  - name: 策略中心 · 故障转移
+    type: fallback
+    include-all: true
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+  - name: 策略中心 · 负载均衡
+    type: load-balance
+    include-all: true
+    strategy: consistent-hashing
+    url: https://www.gstatic.com/generate_204
+    interval: 300

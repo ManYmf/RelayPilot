@@ -1,0 +1,42 @@
+# Build RelayPilot for Windows x64
+
+Run these commands in PowerShell 7 from the repository's `desktop` directory. Prerequisites are Git, curl.exe, tar.exe, a full 7-Zip build capable of reading NSIS, and Visual Studio 2022 Build Tools with Desktop development with C++, MSVC and a Windows 10/11 SDK. The first build needs internet access. For the usage collector provide Python 3.14 and PyInstaller 6.22.3. The packaging script accepts the pinned stable binary in `upstream/relay-mihomo-x64.exe` or rebuilds it from `client/vendor/relay-mihomo` with Git and Go 1.26.10. Activate the Python build environment or pass its interpreter path to `package.ps1 -Python`. No installation or elevation is required to compile.
+
+```powershell
+.\build\setup.ps1
+.\build\package.ps1
+```
+
+Pass `-SevenZip "C:\path\to\7z.exe"` to setup when 7-Zip is outside PATH and the usual install location. Setup verifies the input archive hashes before use. It provisions Node 26.13.0, pnpm 12.16.1, Rust 1.99.1 and NSIS 3.13 within `.buildcache`. It reads the upstream installer as an archive. Package builds the optional private service helpers first, builds the TypeScript frontend and Rust application from the local fork, and then invokes the stock Tauri NSIS template with RelayPilot's installer hooks. The release build uses 16 codegen units, optimization level 2, no LTO, and no Rust debug information. An unsigned Windows installer is written to `.buildcache\target\release\bundle\nsis\RelayPilot_2.5.13_x64-setup.exe`.
+
+| Component | Source or location |
+| --- | --- |
+| Desktop code | Client fork of [Clash Verge Rev v2.5.10](https://github.com/clash-verge-rev/clash-verge-rev/tree/v2.5.10). Desktop and service sources include their GPL licenses. |
+| Private service | `client/vendor/policydesk-service` derives from [clash-verge-service-ipc v2.7.7](https://github.com/clash-verge-rev/clash-verge-service-ipc/tree/3ed29700b093190b5e7addcaa892e77f172af544). The fork separates the production and development service names, persistent roots, firewall-rule names and service pipes from the original. It retains upstream's cross-client core execution lock. |
+| Mihomo alpha, GeoIP/GeoSite files, loopback utility, WebView2 bootstrapper | Copied from [the upstream v2.5.10 Windows x64 release](https://github.com/clash-verge-rev/clash-verge-rev/releases/tag/v2.5.10). Setup verifies the source installer SHA-256 `929da9303b643b80ce309ab29f618e37a5562f515d1fa55ebf5b86c822504450`. The pinned core revisions are [Mihomo stable](https://github.com/MetaCubeX/mihomo/tree/3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8) and [Mihomo alpha](https://github.com/MetaCubeX/mihomo/tree/69c16319b12d10ec1ed05eefca3a482357f5ffbb). |
+| Metered stable Mihomo | RelayPilot patch against the same stable revision. Rebuild script, complete upstream source archive, patch and license are in `client/vendor/relay-mihomo`. Packaging verifies the resulting SHA-256. The Windows stable core updates with the app. |
+| Website usage | `client/vendor/relay-usage` contains the Python collector, SQLite schema and public suffix list. A first-use SQLite backup preserves legacy totals in an independent copy. |
+| App installation | Fresh installs use `%ProgramFiles%\RelayPilot\RelayPilotDesk.exe`. Upgrades from Preview reuse its registered installation directory. The private service is optional and explicitly installed from Settings. |
+| Per-user data | `%APPDATA%\app.relaypilot.preview` is retained so existing profiles, settings and WebView2 storage stay available after a Preview upgrade. |
+| Service and system settings | `relaypilot_preview_service`, protected root `%ProgramData%\relaypilot-preview-service`, protocols `relaypilot://` and `relaypilot-preview://`. A custom client cannot simultaneously own Windows system proxy/TUN with another active proxy client. Exit or disconnect the other client before enabling either mode. TUN requires the optional service or launching RelayPilot as administrator. |
+| Updating | Exit the running app and install a new RelayPilot Windows release manually. The uninstaller removes RelayPilot's optional service and its startup tasks. |
+
+To verify a build without launching or installing it, run `build/verify-package.ps1 -Installer <path-to-setup.exe>`. This extracts the NSIS payload into the local cache and compares SHA-256 digests with the compiled application, fork-specific service tools, the metered stable and stock alpha Mihomo binaries, usage collector and its runtime, geographic databases, license and WebView2 bootstrapper.
+
+## Offline rebuild on another Windows x64 machine
+
+Prepare once while online with `setup.ps1` followed by a successful `package.ps1` (the compile also populates the Cargo caches for the private helpers). On the destination, install the same C++ build tools and SDK in advance, provide a full 7-Zip, and unpack the delivered source tree. Copy `upstream/Clash.Verge_2.5.10_x64-setup.exe`, the pinned `upstream/relay-mihomo-x64.exe`, a working Python 3.14/PyInstaller 6.22.3 environment and the following directories from the prepared machine into matching locations under the destination project:
+
+- `.buildcache/bin`, `.buildcache/downloads`, and `.buildcache/rustup` for pinned tools and archives.
+- `.buildcache/cargo` for the crates.io index, downloaded crates, and Git checkouts.
+- `.buildcache/pnpm-home` and `.buildcache/localappdata` for pnpm's frozen dependencies and metadata.
+
+Run as a normal user:
+
+```powershell
+.\build\setup.ps1 -Offline -SevenZip 'C:\Program Files\7-Zip\7z.exe'
+.\build\package.ps1 -Offline
+.\build\verify-package.ps1 -Installer '.\.buildcache\target\release\bundle\nsis\RelayPilot_2.5.13_x64-setup.exe'
+```
+
+Setup reports the missing filename if a required archive was not copied. This mode builds a new executable from source. The source archive intentionally excludes the multi-gigabyte caches and Windows SDK. For air-gapped end-user installations, preinstall the Microsoft WebView2 Evergreen runtime using Microsoft's standalone installer. The small bootstrapper embedded in the RelayPilot installer requires a network connection on machines missing WebView2.

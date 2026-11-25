@@ -29,3 +29,15 @@
 !/third-party/mihomo-upstream.zip
 !/third-party/public_suffix_list.dat
 !/third-party/rebuild-mihomo.ps1
+
+!/desktop/
+!/desktop/build/
+!/desktop/build/*.ps1
+!/desktop/build/README.md
+!/desktop/examples/
+!/desktop/examples/*.yaml
+!/desktop/使用说明.md
+!/desktop/client/
+!/desktop/client/**
+**/__pycache__/
+*.py[cod]

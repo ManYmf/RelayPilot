@@ -1,0 +1,54 @@
+{
+  "usage": {
+    "title": "网站用量",
+    "period": "统计范围",
+    "month": "本月",
+    "lifetime": "全部历史",
+    "retry": "重试",
+    "readError": "暂时无法读取本机用量记录。",
+    "offline": "内核未运行，仍可查看已保存的用量。",
+    "unsupported": "当前内核不支持网站计量。切换到随附的稳定内核可继续记录。",
+    "unavailable": "暂时无法采集网站用量，正在重试。",
+    "empty": "这个时段还没有网站用量记录。",
+    "site": "网站",
+    "directUp": "直连上传",
+    "directDown": "直连下载",
+    "proxyUp": "代理上传",
+    "proxyDown": "代理下载",
+    "visits": "连接次数",
+    "previous": "上一页",
+    "next": "下一页"
+  },
+  "page": {
+    "title": "连接"
+  },
+  "components": {
+    "fields": {
+      "host": "主机",
+      "dlSpeed": "下载速度",
+      "ulSpeed": "上传速度",
+      "chains": "链路",
+      "rule": "规则",
+      "process": "进程",
+      "time": "连接时间",
+      "source": "源地址",
+      "destination": "目标地址",
+      "destinationPort": "目标端口",
+      "type": "类型"
+    },
+    "order": {
+      "default": "默认",
+      "uploadSpeed": "上传速度",
+      "downloadSpeed": "下载速度"
+    },
+    "actions": {
+      "active": "活跃",
+      "closed": "已关闭",
+      "closeConnection": "关闭连接"
+    },
+    "columnManager": {
+      "title": "列设置",
+      "dragHandle": "拖拽控件"
+    }
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "usage": {
+    "title": "Site usage",
+    "period": "Period",
+    "month": "This month",
+    "lifetime": "All time",
+    "retry": "Retry",
+    "readError": "Saved site usage could not be read.",
+    "offline": "The core is offline. Saved history is available.",
+    "unsupported": "This core does not support site metering. Select the bundled stable core to resume recording.",
+    "unavailable": "Site metering is temporarily unavailable. Retrying…",
+    "empty": "No site usage recorded for this period.",
+    "site": "Site",
+    "directUp": "Direct upload",
+    "directDown": "Direct download",
+    "proxyUp": "Proxy upload",
+    "proxyDown": "Proxy download",
+    "visits": "Connections",
+    "previous": "Previous",
+    "next": "Next"
+  },
+  "page": {
+    "title": "Connections"
+  },
+  "components": {
+    "fields": {
+      "host": "Host",
+      "dlSpeed": "DL Speed",
+      "ulSpeed": "UL Speed",
+      "chains": "Chains",
+      "rule": "Rule",
+      "process": "Process",
+      "time": "Time",
+      "source": "Source",
+      "destination": "Destination",
+      "destinationPort": "Destination Port",
+      "type": "Type"
+    },
+    "order": {
+      "default": "Default",
+      "uploadSpeed": "Upload Speed",
+      "downloadSpeed": "Download Speed"
+    },
+    "actions": {
+      "active": "Active",
+      "closed": "Closed",
+      "closeConnection": "Close Connection"
+    },
+    "columnManager": {
+      "title": "Columns",
+      "dragHandle": "Drag handle"
+    }
+  }
+}
