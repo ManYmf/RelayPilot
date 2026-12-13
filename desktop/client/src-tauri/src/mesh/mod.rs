@@ -1,5 +1,14 @@
+#[cfg(windows)]
+mod admin;
 mod client;
+#[cfg(windows)]
+mod exchange;
+#[cfg(windows)]
+mod provision;
 mod routes;
+mod setup;
+#[cfg(windows)]
+pub use admin::admin_entry;
 
 use crate::{
     cmd::{CmdResult, StringifyErr as _},
@@ -26,6 +35,15 @@ struct Preferences {
     local_id: Option<String>,
     peer_id: Option<String>,
     username: String,
+    #[serde(default)]
+    credentials: Option<Credentials>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Credentials {
+    key_id: String,
+    peer_ip: String,
+    host: String,
 }
 
 impl Preferences {
@@ -95,6 +113,9 @@ pub struct MeshSnapshot {
     tun: bool,
     campus: String,
     ssh_server: String,
+    local_user: String,
+    managed: bool,
+    needs_isolation: bool,
     diagnostics: Vec<String>,
     route: String,
     ip: Option<String>,
@@ -239,6 +260,9 @@ async fn inspect(prefs: &Preferences) -> (MeshSnapshot, Vec<String>) {
         tun,
         campus: observed.campus,
         ssh_server: observed.ssh,
+        local_user: setup::local_user(),
+        managed: prefs.credentials.is_some() || setup::managed(),
+        needs_isolation: status.needs_isolation,
         diagnostics,
         route: route.into(),
         ip: plan.usable,
@@ -286,7 +310,7 @@ pub(crate) async fn monitor() {
         let enabled = {
             let _operation = OPERATION.lock().await;
             let prefs = Preferences::read().unwrap_or_default();
-            if Handle::global().is_exiting() {
+            if Handle::global().is_exiting() || setup::busy() {
                 true
             } else if prefs.enabled || RUNTIME.read().pending || !RUNTIME.read().targets.is_empty() {
                 let targets = if prefs.enabled { inspect(&prefs).await.1 } else { vec![] };
@@ -318,6 +342,9 @@ pub async fn mesh_snapshot() -> CmdResult<MeshSnapshot> {
 #[specta::specta]
 pub async fn mesh_configure(enabled: bool, peer_id: Option<String>, username: String) -> CmdResult {
     let _operation = OPERATION.lock().await;
+    if setup::busy() || setup::managed() || Preferences::read().stringify_err()?.credentials.is_some() {
+        return Err("请先完成配对或撤销本机的 SSH 授权。".into());
+    }
     if !username.is_empty() && !client::valid_username(&username) {
         return Err("请填写有效的远端 SSH 用户名。".into());
     }
@@ -357,12 +384,28 @@ pub async fn mesh_configure(enabled: bool, peer_id: Option<String>, username: St
 #[specta::specta]
 pub async fn mesh_control(action: String, server: Option<String>) -> CmdResult {
     let _operation = OPERATION.lock().await;
+    if setup::busy() {
+        return Err("请先完成正在进行的 SSH 配置。".into());
+    }
     client::control(&action, server.as_deref()).await?;
     WAKE.notify_one();
     Ok(())
 }
 
-async fn destination(id: &str) -> CmdResult<(String, String)> {
+#[tauri::command]
+#[specta::specta]
+pub async fn mesh_setup(
+    action: String,
+    peer_id: Option<String>,
+    user: Option<String>,
+) -> CmdResult<setup::MeshSetupStatus> {
+    Ok(setup::command(&action, peer_id, user).await?)
+}
+
+async fn destination(id: &str) -> CmdResult<(String, Preferences)> {
+    if setup::busy() {
+        return Err("请先完成 SSH 配对。".into());
+    }
     let prefs = Preferences::read().stringify_err()?;
     if prefs.peer_id.as_deref() != Some(id) {
         return Err("仅限已配对的可信设备。".into());
@@ -371,18 +414,22 @@ async fn destination(id: &str) -> CmdResult<(String, String)> {
     if snap.route != "ok" || !snap.peers.iter().any(|p| p.id == id && p.online) {
         return Err("设备离线或路由未经核验，请刷新后重试。".into());
     }
-    Ok((snap.ip.ok_or("未找到可用地址。")?, prefs.username))
+    let ip = snap.ip.ok_or("未找到可用地址。")?;
+    if prefs.credentials.as_ref().is_some_and(|c| c.peer_ip != ip) {
+        return Err("对端虚拟 IPv4 已变化，需核对后重新配对。".into());
+    }
+    Ok((ip, prefs))
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn mesh_launch(kind: String, peer_id: String) -> CmdResult {
     let _operation = OPERATION.lock().await;
-    let (ip, username) = destination(&peer_id).await?;
-    if !client::valid_username(&username) {
+    let (ip, prefs) = destination(&peer_id).await?;
+    if !client::valid_username(&prefs.username) {
         return Err("请先保存远端 SSH 用户名。".into());
     }
-    Ok(client::launch(&kind, &ip, &username).await?)
+    Ok(client::launch(&kind, &ip, &prefs.username, prefs.credentials).await?)
 }
 
 #[tauri::command]

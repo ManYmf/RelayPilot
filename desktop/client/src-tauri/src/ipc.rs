@@ -14,6 +14,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::mesh::mesh_control,
             crate::mesh::mesh_launch,
             crate::mesh::mesh_ping,
+            crate::mesh::mesh_setup,
             cmd::site_usage::get_relay_site_usage,
             crate::core::smart_group::get_relay_monitor_status,
             cmd::switch_history::get_relay_switch_history,

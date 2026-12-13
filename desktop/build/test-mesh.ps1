@@ -12,6 +12,11 @@ if (!$ManifestTool) { throw 'Install the Windows SDK or pass -ManifestTool with 
 & "$PSHOME/pwsh.exe" -NoProfile -NonInteractive -File "$desktop/mesh-tools/Test-MeshOffline.ps1"
 if ($LASTEXITCODE) { throw 'Mesh tool tests failed.' }
 
+foreach ($test in 'test-mesh-install.ps1','test-managed-ssh.ps1') {
+    & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -NonInteractive -File "$PSScriptRoot/$test"
+    if ($LASTEXITCODE) { throw "Offline component test failed: $test" }
+}
+
 # Run in a dedicated PowerShell process so the build environment stays local to the test.
 . "$PSScriptRoot/local-env.ps1"
 Set-Location "$desktop/client"

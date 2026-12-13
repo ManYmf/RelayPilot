@@ -6,11 +6,13 @@ import {
   meshLaunch,
   meshPing,
   meshSnapshot,
+  meshSetup,
 } from './cmds'
 import { mutate } from './mutate'
 
 export type MeshAction =
   | 'install'
+  | 'isolate'
   | 'login'
   | 'connect'
   | 'disconnect'
@@ -21,6 +23,17 @@ export type RemoteTool = 'ssh' | 'code' | 'sftp'
 
 export const meshStatusKey = 'relaypilot-mesh-status'
 export const getMeshSnapshot = meshSnapshot
+export const getMeshSetup = () => meshSetup('status', null, null)
+
+export type SetupAction = 'pair' | 'start' | 'undo' | 'confirm' | 'cancel'
+export const runMeshSetup = (
+  action: SetupAction,
+  peerId: string | null = null,
+  userOrCode: string | null = null,
+) =>
+  mutate(() => meshSetup(action, peerId, userOrCode), {
+    id: 'relaypilot-mesh-setup',
+  })
 
 const options = { id: meshStatusKey, revalidate: [meshStatusKey] }
 

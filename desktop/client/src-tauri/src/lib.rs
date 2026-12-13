@@ -3,6 +3,8 @@
 
 mod campus;
 mod mesh;
+#[cfg(windows)]
+pub use mesh::admin_entry;
 mod cmd;
 pub mod config;
 mod constants;

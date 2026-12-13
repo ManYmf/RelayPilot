@@ -20,6 +20,7 @@ import {
   Divider,
   FormControlLabel,
   IconButton,
+  LinearProgress,
   Paper,
   Skeleton,
   Stack,
@@ -44,6 +45,9 @@ import {
   pingRemote,
 } from '@/services/mesh'
 import { useQuery } from '@/services/query-client'
+
+import { ManagedSsh, MeshSetupDialog } from './mesh-setup'
+import { useMeshSetup } from './use-mesh-setup'
 
 const row = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }
 const fill = { flex: '1 1 190px', minWidth: 0, overflowWrap: 'anywhere' }
@@ -248,9 +252,11 @@ function RemoteActions({
       )}
       <Typography variant="caption" color="text.secondary">
         {t(
-          available
-            ? 'connections.mesh.prerequisite'
-            : 'connections.mesh.verify',
+          !available
+            ? 'connections.mesh.verify'
+            : snapshot.managed
+              ? 'connections.mesh.pairing.remoteHint'
+              : 'connections.mesh.prerequisite',
         )}
       </Typography>
     </Stack>
@@ -260,9 +266,11 @@ function RemoteActions({
 function Peers({
   snapshot,
   stale,
+  pair,
 }: {
   snapshot: MeshSnapshot
   stale: boolean
+  pair: (peer: MeshDevice) => void
 }) {
   const { t } = useTranslation()
   const [editing, setEditing] = useState<MeshDevice | null>(null)
@@ -282,20 +290,27 @@ function Peers({
           {t('connections.mesh.online')}
         </Typography>
       </Box>
+      {!snapshot.managed && !!devices.length && (
+        <Typography variant="body2" sx={{ mt: 0.5 }} color="text.secondary">
+          {t('connections.mesh.pairing.guide')}
+        </Typography>
+      )}
       {peerId && !trusted && (
         <Alert
           sx={{ mt: 1 }}
           severity="warning"
           action={
-            <Button
-              disabled={stale}
-              size="small"
-              onClick={() =>
-                void configureMesh(false, null, '').catch(() => {})
-              }
-            >
-              {t('connections.mesh.remove')}
-            </Button>
+            !snapshot.managed && (
+              <Button
+                disabled={stale}
+                size="small"
+                onClick={() =>
+                  void configureMesh(false, null, '').catch(() => {})
+                }
+              >
+                {t('connections.mesh.remove')}
+              </Button>
+            )
           }
         >
           {t('connections.mesh.missing')}
@@ -342,17 +357,36 @@ function Peers({
               </Box>
               <Addresses device={peer} />
             </Box>
-            <Button
-              size="small"
-              disabled={stale}
-              onClick={() => setEditing(peer)}
-            >
-              {t(
-                peer.id === peerId
-                  ? 'connections.mesh.remote'
-                  : 'connections.mesh.pick',
-              )}
-            </Button>
+            {!snapshot.managed && (
+              <Box sx={row}>
+                <Button
+                  size="small"
+                  disabled={stale}
+                  onClick={() => setEditing(peer)}
+                >
+                  {t(
+                    peer.id === peerId
+                      ? 'connections.mesh.remote'
+                      : 'connections.mesh.pairing.manual',
+                  )}
+                </Button>
+                {peer.os.toLowerCase() === 'windows' && (
+                  <Button
+                    size="small"
+                    variant="contained"
+                    disabled={
+                      stale ||
+                      !peer.online ||
+                      snapshot.exitNode ||
+                      snapshot.needsIsolation
+                    }
+                    onClick={() => pair(peer)}
+                  >
+                    {t('connections.mesh.pairing.pair')}
+                  </Button>
+                )}
+              </Box>
+            )}
           </Box>
           {peer.id === peerId && (
             <RemoteActions
@@ -364,7 +398,7 @@ function Peers({
           )}
         </Box>
       ))}
-      {editing && (
+      {editing && !snapshot.managed && (
         <PeerSettings
           peer={editing}
           snapshot={snapshot}
@@ -478,6 +512,8 @@ function Diagnostics({ snapshot }: { snapshot: MeshSnapshot }) {
 }
 
 type ControlDialog =
+  | 'install'
+  | 'isolate'
   | 'login'
   | 'disconnect'
   | 'autostart'
@@ -518,11 +554,13 @@ function ControlPanel({
       ? 'install'
       : state === 'login'
         ? 'login'
-        : state === 'stopped'
-          ? 'connect'
-          : state === 'running'
-            ? 'disconnect'
-            : null
+        : snapshot.needsIsolation && state === 'stopped'
+          ? 'isolate'
+          : state === 'stopped'
+            ? 'connect'
+            : state === 'running'
+              ? 'disconnect'
+              : null
   const message =
     state === 'missing' ||
     state === 'login' ||
@@ -580,14 +618,23 @@ function ControlPanel({
           )}
         </Box>
         <Box sx={row}>
+          {state === 'running' && snapshot.needsIsolation && (
+            <Button
+              variant="outlined"
+              color="inherit"
+              disabled={busy || stale}
+              onClick={() => setDialog('isolate')}
+            >
+              {t('connections.mesh.action.isolate')}
+            </Button>
+          )}
           {primary && (
             <Button
               className="relay-overview__connect"
               disabled={busy || stale}
               variant="contained"
               onClick={() => {
-                if (primary === 'install' || primary === 'connect')
-                  void run(primary)
+                if (primary === 'connect') void run(primary)
                 else setDialog(primary)
               }}
             >
@@ -618,7 +665,7 @@ function ControlPanel({
           <DialogContent>
             {dialog === 'advanced' ? (
               <Stack spacing={1}>
-                {(['autostart', 'manual'] as const).map((action) => (
+                {(['isolate', 'autostart', 'manual'] as const).map((action) => (
                   <Button
                     key={action}
                     variant="outlined"
@@ -648,13 +695,27 @@ function ControlPanel({
             ) : (
               <Typography variant="body2">
                 {t(
-                  dialog === 'disconnect'
-                    ? 'connections.mesh.confirmDisconnect'
-                    : dialog === 'manual'
-                      ? 'connections.mesh.confirmManual'
-                      : 'connections.mesh.confirmAutostart',
+                  dialog === 'install'
+                    ? 'connections.mesh.confirmInstall'
+                    : dialog === 'isolate'
+                      ? 'connections.mesh.confirmIsolate'
+                      : dialog === 'disconnect'
+                        ? 'connections.mesh.confirmDisconnect'
+                        : dialog === 'manual'
+                          ? 'connections.mesh.confirmManual'
+                          : 'connections.mesh.confirmAutostart',
                 )}
               </Typography>
+            )}
+            {busy && (
+              <Stack spacing={1} sx={{ mt: 2 }} role="status">
+                <LinearProgress />
+                {dialog === 'install' && (
+                  <Typography variant="body2">
+                    {t('connections.mesh.installing')}
+                  </Typography>
+                )}
+              </Stack>
             )}
           </DialogContent>
           <DialogActions>
@@ -679,6 +740,7 @@ function ControlPanel({
 
 export default function MeshPage() {
   const { t } = useTranslation()
+  const setup = useMeshSetup()
   const { data, error, refetch, isFetching } = useQuery({
     queryKey: meshStatusKey,
     queryFn: getMeshSnapshot,
@@ -710,10 +772,26 @@ export default function MeshPage() {
         {data && (
           <>
             <ControlPanel snapshot={data} stale={!!error} />
+            {setup.pollError && !setup.status && (
+              <Alert severity="warning">
+                {t('connections.mesh.pairing.pollError')}
+              </Alert>
+            )}
+            <ManagedSsh
+              snapshot={data}
+              stale={!!error}
+              request={setup.setRequest}
+            />
+            {(setup.request || setup.status) && (
+              <MeshSetupDialog snapshot={data} stale={!!error} setup={setup} />
+            )}
             <Box hidden={data.state !== 'running'}>
               <Peers
                 snapshot={data}
-                stale={!!error || data.state !== 'running'}
+                stale={
+                  !!error || data.state !== 'running' || !setup.initialized
+                }
+                pair={(peer) => setup.setRequest({ action: 'pair', peer })}
               />
             </Box>
             <Diagnostics snapshot={data} />

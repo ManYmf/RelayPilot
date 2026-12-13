@@ -28,6 +28,7 @@ pub struct Status {
     pub local: Option<MeshDevice>,
     pub peers: Vec<MeshDevice>,
     pub exit_node: bool,
+    pub needs_isolation: bool,
     #[serde(skip)]
     pub scope: String,
     pub warning: Option<String>,
@@ -84,7 +85,7 @@ fn parse_status(raw: &Value) -> Result<Status, String> {
         "Running" => "running",
         "NeedsLogin" => "login",
         "Stopped" => "stopped",
-        "Starting" | "NeedsMachineAuth" => "starting",
+        "NoState" | "Starting" | "NeedsMachineAuth" => "starting",
         _ => "offline",
     };
     let mut status = Status {
@@ -167,14 +168,19 @@ pub async fn status() -> Result<Status, String> {
     let raw: Value =
         serde_json::from_slice(&run(&exe, &["status", "--json"], 5).await?).map_err(|_| "Invalid Tailscale status")?;
     let mut status = parse_status(&raw)?;
-    if status.state == "running" {
+    if matches!(status.state.as_str(), "running" | "stopped") {
         let checked = run(&exe, &["debug", "prefs"], 5)
             .await
-            .and_then(|output| check_preferences(&output))
+            .and_then(|output| {
+                let prefs = read_preferences(&output)?;
+                status.needs_isolation = prefs.needs_isolation();
+                prefs.checked_controller()
+            })
             .and_then(|url| identity_scope(&raw, &url));
         match checked {
             Ok(scope) => status.scope = scope,
-            Err(message) => status.warning = Some(message),
+            Err(message) if status.state == "running" => status.warning = Some(message),
+            Err(_) => {}
         }
     }
     Ok(status)
@@ -291,28 +297,54 @@ struct Preferences {
     advertised: Option<Vec<String>>,
 }
 
+fn read_preferences(bytes: &[u8]) -> Result<Preferences, String> {
+    serde_json::from_slice(bytes).map_err(|_| "Could not verify Tailscale route settings".into())
+}
+
+impl Preferences {
+    fn needs_isolation(&self) -> bool {
+        self.routes || self.dns
+    }
+
+    fn checked_controller(self) -> Result<String, String> {
+        if !self.exit_id.is_empty()
+            || !self.exit_ip.is_empty()
+            || !self.auto_exit.is_empty()
+            || self.advertised.as_ref().is_some_and(|routes| !routes.is_empty())
+        {
+            return Err("Turn off exit nodes and route advertisements in Tailscale before connecting.".into());
+        }
+        if self.needs_isolation() {
+            return Err("请先关闭 Tailscale 接收 DNS 和子网路由的选项，再进行配对。".into());
+        }
+        Ok(self.controller)
+    }
+}
+
 fn check_preferences(bytes: &[u8]) -> Result<String, String> {
-    let prefs: Preferences = serde_json::from_slice(bytes).map_err(|_| "Could not verify Tailscale route settings")?;
-    if !prefs.exit_id.is_empty()
-        || !prefs.exit_ip.is_empty()
-        || !prefs.auto_exit.is_empty()
-        || prefs.advertised.is_some_and(|routes| !routes.is_empty())
-    {
-        return Err("Turn off exit nodes and route advertisements in Tailscale before connecting.".into());
-    }
-    if prefs.routes || prefs.dns {
-        return Err("Disable accepting DNS and subnet routes in Tailscale first: tailscale set --accept-dns=false --accept-routes=false".into());
-    }
-    Ok(prefs.controller)
+    read_preferences(bytes)?.checked_controller()
 }
 
 pub async fn control(action: &str, server: Option<&str>) -> Result<(), String> {
     if action == "install" {
-        return browse("https://tailscale.com/download/windows");
+        return super::setup::install().await;
     }
     let exe = tailscale()?;
     let args: &[&str] = match action {
         "login" => return login(&exe, server).await,
+        "isolate" => {
+            // Only change the two options explicitly confirmed in the UI.
+            // 'set' preserves the enrolled server and all unrelated preferences.
+            let current = status().await?;
+            if !matches!(current.state.as_str(), "running" | "stopped") {
+                return Err("Sign in to Tailscale first.".into());
+            }
+            run(&exe, &["set", "--accept-dns=false", "--accept-routes=false"], 20).await?;
+            if read_preferences(&run(&exe, &["debug", "prefs"], 5).await?)?.needs_isolation() {
+                return Err("Tailscale DNS or subnet settings are managed by policy and could not be changed.".into());
+            }
+            return Ok(());
+        }
         "disconnect" => &["down"],
         "manual" => &["set", "--unattended=false"],
         "connect" | "autostart" => {
@@ -411,7 +443,7 @@ fn code_path() -> Result<PathBuf, String> {
 }
 
 #[cfg(windows)]
-fn launch_session(kind: &str, ip: IpAddr, user: &str) -> Result<(), String> {
+fn launch_session(kind: &str, ip: IpAddr, user: &str, credentials: Option<super::Credentials>) -> Result<(), String> {
     use std::{os::windows::process::CommandExt, process::Command as StdCommand};
     use windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
 
@@ -440,29 +472,38 @@ fn launch_session(kind: &str, ip: IpAddr, user: &str) -> Result<(), String> {
     } else {
         ip.to_string()
     };
-    if let Some(identity) = dirs::home_dir()
+    if let Some(ref creds) = credentials {
+        cmd.args(super::provision::ssh_options(creds, &ip.to_string()).map_err(|e| e.to_string())?);
+    } else if let Some(identity) = dirs::home_dir()
         .map(|p| p.join(r".ssh\relaypilot"))
         .filter(|p| p.is_file())
     {
         cmd.arg("-i").arg(identity).args(["-o", "IdentitiesOnly=yes"]);
     }
     // Do not let wildcard Host/ProxyCommand settings redirect a verified mesh destination.
-    cmd.creation_flags(CREATE_NEW_CONSOLE)
-        .args([
+    if credentials.is_none() {
+        cmd.args([
             "-F",
             "none",
             "-o",
             "PreferredAuthentications=publickey",
             "-o",
             "StrictHostKeyChecking=ask",
-        ])
+        ]);
+    }
+    cmd.creation_flags(CREATE_NEW_CONSOLE)
         .arg(format!("{user}@{host}"))
         .spawn()
         .map(|_| ())
         .map_err(|_| "Cannot launch the Windows OpenSSH Client. Check Optional Features.".into())
 }
 
-pub async fn launch(kind: &str, ip: &str, username: &str) -> Result<(), String> {
+pub(super) async fn launch(
+    kind: &str,
+    ip: &str,
+    username: &str,
+    credentials: Option<super::Credentials>,
+) -> Result<(), String> {
     let ip = mesh_ip(ip).ok_or("Invalid mesh IP")?;
     if !valid_username(username) {
         return Err("Enter a valid SSH username.".into());
@@ -471,13 +512,13 @@ pub async fn launch(kind: &str, ip: &str, username: &str) -> Result<(), String> 
     {
         let kind = kind.to_owned();
         let user = username.to_owned();
-        tokio::task::spawn_blocking(move || launch_session(&kind, ip, &user))
+        tokio::task::spawn_blocking(move || launch_session(&kind, ip, &user, credentials))
             .await
             .map_err(|_| "Unable to launch the remote application")?
     }
     #[cfg(not(windows))]
     {
-        let _ = (kind, ip);
+        let _ = (kind, ip, credentials);
         Err("RelayPilot mesh requires Windows".into())
     }
 }
@@ -519,6 +560,7 @@ mod tests {
             parse_status(&json!({"BackendState":"NeedsLogin","Peer":null}))?.state,
             "login"
         );
+        assert_eq!(parse_status(&json!({"BackendState":"NoState"}))?.state, "starting");
         assert!(parse_status(&json!({})).is_err());
         let account = json!({"Self":{"UserID":27}});
         let scope = super::identity_scope(&account, "https://a.example/")?;
@@ -543,6 +585,11 @@ mod tests {
         ] {
             let mut changed = base.clone();
             changed[field] = value;
+            assert_eq!(
+                super::read_preferences(changed.to_string().as_bytes()).is_ok_and(|prefs| prefs.needs_isolation()),
+                matches!(field, "RouteAll" | "CorpDNS"),
+                "{field}"
+            );
             assert!(check_preferences(changed.to_string().as_bytes()).is_err(), "{field}");
         }
     }

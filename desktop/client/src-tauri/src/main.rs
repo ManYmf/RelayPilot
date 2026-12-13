@@ -32,6 +32,14 @@ fn main() -> ExitCode {
         .build()
         .unwrap();
     let tokio_handle = tokio_runtime.handle();
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--mesh-setup-worker")) {
+        return if tokio_runtime.block_on(app_lib::admin_entry()).is_ok() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
     tauri::async_runtime::set(tokio_handle.clone());
 
     app_lib::run()

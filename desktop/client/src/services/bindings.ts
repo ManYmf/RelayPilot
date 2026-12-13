@@ -19,6 +19,8 @@ export const commands = {
   meshLaunch: (kind: string, peerId: string) =>
     __TAURI_INVOKE<null>('mesh_launch', { kind, peerId }),
   meshPing: (peerId: string) => __TAURI_INVOKE<string>('mesh_ping', { peerId }),
+  meshSetup: (action: string, peerId: string | null, user: string | null) =>
+    __TAURI_INVOKE<MeshSetupStatus>('mesh_setup', { action, peerId, user }),
   getRelaySiteUsage: (period: string, offset: number) =>
     __TAURI_INVOKE<SiteUsagePage>('get_relay_site_usage', { period, offset }),
   getRelayMonitorStatus: () =>
@@ -634,6 +636,14 @@ export type MeshDevice = {
   path: string
 }
 
+export type MeshSetupStatus = {
+  stage: string
+  peerId: string | null
+  code: string | null
+  remoteUser: string | null
+  error: string | null
+}
+
 export type MeshSnapshot = {
   state: string
   local: MeshDevice | null
@@ -645,6 +655,9 @@ export type MeshSnapshot = {
   tun: boolean
   campus: string
   sshServer: string
+  localUser: string
+  managed: boolean
+  needsIsolation: boolean
   diagnostics: string[]
   route: string
   ip: string | null

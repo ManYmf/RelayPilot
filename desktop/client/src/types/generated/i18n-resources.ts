@@ -39,6 +39,7 @@ export interface TranslationResources {
           connect: string
           disconnect: string
           install: string
+          isolate: string
           login: string
           manual: string
         }
@@ -50,6 +51,8 @@ export interface TranslationResources {
         code: string
         confirmAutostart: string
         confirmDisconnect: string
+        confirmInstall: string
+        confirmIsolate: string
         confirmManual: string
         copied: string
         copy: string
@@ -58,11 +61,49 @@ export interface TranslationResources {
         empty: string
         exclusions: string
         exitNode: string
+        installing: string
         local: string
         loginHelp: string
         missing: string
         offline: string
         online: string
+        pairing: {
+          applying: string
+          begin: string
+          cancel: string
+          cancelling: string
+          confirm: string
+          confirming: string
+          done: {
+            managed: string
+            pair: string
+            start: string
+            undo: string
+          }
+          error: string
+          guide: string
+          invalidUser: string
+          localUser: string
+          managed: string
+          managedHint: string
+          manual: string
+          pair: string
+          pairHint: string
+          permissions: string
+          pollError: string
+          preparing: string
+          remoteHint: string
+          start: string
+          startHint: string
+          stopped: string
+          unavailable: string
+          undo: string
+          undoHint: string
+          userHint: string
+          verify: string
+          verifyHint: string
+          waiting: string
+        }
         peers: string
         pick: string
         ping: string

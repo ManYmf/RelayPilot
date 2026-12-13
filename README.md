@@ -1,8 +1,8 @@
 # RelayPilot
 
-**双机 SSH 测试版**　[下载 Windows x64 安装包及双机工具](https://github.com/ManYmf/RelayPilot/releases/tag/v2.5.14-mesh.1) · [两端设置](./desktop/mesh-tools/README.md) · [可选的自建控制端与中继](./desktop/mesh-server/README.md)
+**双机 SSH 测试版**　[下载 Windows x64 安装包](https://github.com/ManYmf/RelayPilot/releases/tag/v2.5.15-mesh.2) · [界面配对说明](./desktop/使用说明.md) · [可选的自建控制端与中继](./desktop/mesh-server/README.md)
 
-此分支以 2.5.13 正式版为基础。测试版会原位升级同一安装，沿用现有订阅和设置。先从托盘退出旧版，再运行安装包。两台电脑各自安装官方 Tailscale、登录同一网络，进入「虚拟内网」选择可信设备。首次开通 Windows SSH 需要单独完成账户、密钥与防火墙配置。
+此分支以 2.5.13 正式版为基础。测试版会原位升级同一安装，沿用现有订阅和设置。先备份配置，从托盘退出旧版，再运行安装包。两台电脑在「虚拟内网」内安装 Tailscale，登录同一专用网络，分别选中对方并点击「配对 SSH」。核对屏幕上的 8 位码和登录账户，两端确认后等待各自的公钥登录检查通过。新装环境无需下载脚本或另装 PowerShell 7。
 
 RelayPilot 是 Windows x64 代理客户端。可以导入 Clash/Mihomo 订阅和 WireGuard 配置，按规则分流，自动切换故障或变慢的节点，并按网站查看直连和代理用量。
 
