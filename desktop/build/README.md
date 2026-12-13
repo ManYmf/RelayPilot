@@ -7,7 +7,7 @@ Run these commands in PowerShell 7 from the repository's `desktop` directory. Pr
 .\build\package.ps1
 ```
 
-Pass `-SevenZip "C:\path\to\7z.exe"` to setup when 7-Zip is outside PATH and the usual install location. Setup verifies the input archive hashes before use. It provisions Node 26.13.0, pnpm 12.16.1, Rust 1.99.1 and NSIS 3.13 within `.buildcache`. It reads the upstream installer as an archive. Package builds the optional private service helpers first, builds the TypeScript frontend and Rust application from the local fork, and then invokes the stock Tauri NSIS template with RelayPilot's installer hooks. The release build uses 16 codegen units, optimization level 2, no LTO, and no Rust debug information. An unsigned Windows installer is written to `.buildcache\target\release\bundle\nsis\RelayPilot_2.5.16_x64-setup.exe`.
+Pass `-SevenZip "C:\path\to\7z.exe"` to setup when 7-Zip is outside PATH and the usual install location. Setup verifies the input archive hashes before use. It provisions Node 26.13.0, pnpm 12.16.1, Rust 1.99.1 and NSIS 3.13 within `.buildcache`. It reads the upstream installer as an archive. Package builds the optional private service helpers first, builds the TypeScript frontend and Rust application from the local fork, and then invokes the stock Tauri NSIS template with RelayPilot's installer hooks. The release build uses 16 codegen units, optimization level 2, no LTO, and no Rust debug information. An unsigned Windows installer is written to `.buildcache\target\release\bundle\nsis\RelayPilot_2.5.17_x64-setup.exe`.
 
 | Component | Source or location |
 | --- | --- |
@@ -19,7 +19,7 @@ Pass `-SevenZip "C:\path\to\7z.exe"` to setup when 7-Zip is outside PATH and the
 | App installation | Fresh installs use `%ProgramFiles%\RelayPilot\RelayPilotDesk.exe`. Upgrades from Preview reuse its registered installation directory. The private service is optional and explicitly installed from Settings. |
 | Per-user data | `%APPDATA%\app.relaypilot.preview` is retained so existing profiles, settings and WebView2 storage stay available after a Preview upgrade. |
 | Service and system settings | `relaypilot_preview_service`, protected root `%ProgramData%\relaypilot-preview-service`, protocols `relaypilot://` and `relaypilot-preview://`. A custom client cannot simultaneously own Windows system proxy/TUN with another active proxy client. Exit or disconnect the other client before enabling either mode. TUN requires the optional service or launching RelayPilot as administrator. |
-| Updating | Install 2.5.16 once to enable signed updates on startup. Automatic installation runs at the next full launch before the proxy core starts. The uninstaller removes RelayPilot's optional service and its startup tasks. |
+| Updating | Signed updates on startup are available starting with 2.5.16. Automatic installation runs at the next full launch before the proxy core starts. The uninstaller removes RelayPilot's optional service and its startup tasks. |
 
 To verify a build without launching or installing it, run `build/verify-package.ps1 -Installer <path-to-setup.exe>`. This extracts the NSIS payload into the local cache and compares SHA-256 digests with the compiled application, fork-specific service tools, the metered stable and stock alpha Mihomo binaries, usage collector and its runtime, geographic databases, license and WebView2 bootstrapper.
 
@@ -36,6 +36,12 @@ Use the existing private signing key and its matching `.pub` file outside the ch
 
 From `desktop`, run `pwsh -NoProfile -File build/test-mesh.ps1` after setup and a successful desktop build. PowerShell 7.4 or newer and the Windows SDK manifest tool are required. The script runs offline PowerShell checks and the Rust tests for pairing, routing, campus detection and TUN. It embeds the Common Controls v6 manifest in an isolated test copy under `.buildcache` and leaves the release binary untouched. To reuse a compiled test executable, add `-TestBinary path/to/app_lib-<hash>.exe`. Use the [in-app pairing guide](../使用说明.md) for live testing. The native Windows PowerShell tests mock component installation, firewall changes and service control. The Rust suite exercises the local named pipe, cancellation, key exchange and throwaway keys in the isolated temporary directory. The MSI integrity test can optionally check a downloaded official package using -Package on test-mesh-install.ps1.
 
+### Optional OpenSSH server
+
+Pairing uses the Windows OpenSSH capability by default. A user can opt into the independent [Microsoft Win32-OpenSSH 10.4.0.0p1 Preview](https://github.com/PowerShell/Win32-OpenSSH/releases/tag/10.4.0.0p1-Preview) server on a machine without an existing SSH service. This preview is for testing. It still requires the Windows OpenSSH client. The application downloads the archive on first use and never runs its installation scripts. Windows Update does not service this private copy.
+
+To verify the published archive offline, run `build/test-standalone.ps1 -Package <path-to-OpenSSH-Win64.zip>` under Windows PowerShell 5.1. The test checks the pinned ZIP, extracted file hashes and publisher in a temporary directory without installing or starting a service. When updating the runtime, review the service requirements and dependencies, update the directory version, URL, size and hashes together, and preserve a way to revoke existing pairings.
+
 ## Offline rebuild on another Windows x64 machine
 
 Prepare once while online with `setup.ps1` followed by a successful `package.ps1` (the compile also populates the Cargo caches for the private helpers). On the destination, install the same C++ build tools and SDK in advance, provide a full 7-Zip, and unpack the delivered source tree. Copy `upstream/Clash.Verge_2.5.10_x64-setup.exe`, the pinned `upstream/relay-mihomo-x64.exe`, a working Python 3.14/PyInstaller 6.22.3 environment and the following directories from the prepared machine into matching locations under the destination project:
@@ -49,7 +55,7 @@ Run as a normal user:
 ```powershell
 .\build\setup.ps1 -Offline -SevenZip 'C:\Program Files\7-Zip\7z.exe'
 .\build\package.ps1 -Offline
-.\build\verify-package.ps1 -Installer '.\.buildcache\target\release\bundle\nsis\RelayPilot_2.5.16_x64-setup.exe'
+.\build\verify-package.ps1 -Installer '.\.buildcache\target\release\bundle\nsis\RelayPilot_2.5.17_x64-setup.exe'
 ```
 
 Setup reports the missing filename if a required archive was not copied. This mode builds a new executable from source. The source archive intentionally excludes the multi-gigabyte caches and Windows SDK. For air-gapped end-user installations, preinstall the Microsoft WebView2 Evergreen runtime using Microsoft's standalone installer. The small bootstrapper embedded in the RelayPilot installer requires a network connection on machines missing WebView2.

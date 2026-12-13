@@ -4,7 +4,7 @@ use super::{
     client::{self, MeshDevice},
     exchange::{self, Endpoint, Offer, read_frame, write_frame},
     inspect,
-    setup::{self, Decision, progress},
+    setup::{self, Decision, MeshSetupPhase, phase, progress},
     sync_targets,
 };
 use anyhow::{Context as _, Result, bail, ensure};
@@ -350,13 +350,17 @@ async fn pair(
     worker: &mut Worker,
     mut prefs: Preferences,
     node: Endpoint,
+    standalone: bool,
     id: &str,
     mut signals: UnboundedReceiver<Decision>,
 ) -> Result<()> {
+    phase(MeshSetupPhase::Routes, None);
     let (_, targets) = inspect(&prefs).await;
     sync_targets(targets).await.map_err(|e| anyhow::anyhow!("{e}"))?;
     check(&prefs, &node).await?;
-    let host = worker.request(Request::Prepare(node.clone())).await?;
+    phase(MeshSetupPhase::Checking, None);
+    let host = worker.request(Request::Prepare(node.clone(), standalone)).await?;
+    phase(MeshSetupPhase::Keys, None);
     let own = Offer {
         node,
         host: host["hostKey"]
@@ -366,6 +370,7 @@ async fn pair(
         nonce: exchange::nonce()?,
         key: generate(id).await?,
     };
+    phase(MeshSetupPhase::Routes, None);
     check(&prefs, &own.node).await?;
     let remote = agree(&own, &mut signals).await?;
     check(&prefs, &own.node).await?;
@@ -379,6 +384,7 @@ async fn pair(
     hosts.sync_all()?;
     drop(hosts);
     worker.request(Request::Commit(remote.key)).await?;
+    phase(MeshSetupPhase::Verification, None);
     check(&prefs, &own.node).await?;
     verify_login(&creds, &remote.node.user).await?;
     prefs.username = remote.node.user;
@@ -419,8 +425,11 @@ pub(super) async fn run(
     )
     .await?;
     let id = exchange::nonce()?;
+    phase(MeshSetupPhase::Elevation, None);
     let mut worker = Worker::open().await?;
-    if let Err(err) = pair(&mut worker, prefs, node, &id, signals).await {
+    if let Err(err) = pair(&mut worker, prefs, node, action == "pairStandalone", &id, signals).await {
+        progress("applying", None);
+        phase(MeshSetupPhase::Rollback, None);
         let _ = worker.request(Request::Abort).await;
         let _ = remove_keys(&id);
         if Preferences::read()?.credentials.is_some_and(|c| c.key_id == id) {

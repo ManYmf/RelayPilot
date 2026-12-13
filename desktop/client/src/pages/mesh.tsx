@@ -607,12 +607,15 @@ function ControlPanel({
           )}
           {(state === 'missing' ||
             state === 'login' ||
+            state === 'starting' ||
             state === 'offline') && (
             <Typography className="relay-overview__profile">
               {t(
                 state === 'offline'
                   ? 'connections.mesh.offline'
-                  : 'connections.mesh.setup',
+                  : state === 'starting'
+                    ? 'connections.mesh.startingHint'
+                    : 'connections.mesh.setup',
               )}
             </Typography>
           )}

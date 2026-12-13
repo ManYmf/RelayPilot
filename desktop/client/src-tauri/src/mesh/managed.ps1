@@ -1,5 +1,5 @@
 # Embedded in RelayPilot's elevated Windows worker. Input is a deserialized
-# $request, not a command line. Only the result JSON is written to stdout.
+# $request, not a command line. Progress lines precede a single JSON result.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $WarningPreference = 'SilentlyContinue'
@@ -10,6 +10,7 @@ $env:Path = "$system;$system\Wbem;$system\WindowsPowerShell\v1.0;$system\OpenSSH
 Set-Location -LiteralPath $system
 
 $root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'RelayPilotMeshSSH'
+$standaloneDir = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'RelayPilotMeshOpenSSH-10.4.0.0p1'
 $sshd = Join-Path ([Environment]::GetFolderPath('System')) 'OpenSSH\sshd.exe'
 $keygen = Join-Path ([Environment]::GetFolderPath('System')) 'OpenSSH\ssh-keygen.exe'
 $defaultConfig = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'ssh\sshd_config'
@@ -126,6 +127,7 @@ function Test-MeshSecurity($Acl) {
 
 function Get-MeshTemplateStamp([string]$DefaultPath, [string]$TemplatePath) {
     foreach ($path in @($DefaultPath, $TemplatePath)) {
+        if (!$path) { continue }
         if (!(Test-Path -LiteralPath $path -PathType Leaf) -or
             ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
             ((Get-Item -LiteralPath (Split-Path -Parent $path) -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -133,9 +135,8 @@ function Get-MeshTemplateStamp([string]$DefaultPath, [string]$TemplatePath) {
         }
     }
     $info = Get-Item -LiteralPath $DefaultPath -Force
-    $hash = (Get-FileHash -LiteralPath $TemplatePath -Algorithm SHA256).Hash
-    if ($info.Length -ne (Get-Item -LiteralPath $TemplatePath).Length -or
-        (Get-FileHash -LiteralPath $DefaultPath -Algorithm SHA256).Hash -cne $hash) {
+    $hash = (Get-FileHash -LiteralPath $DefaultPath -Algorithm SHA256).Hash
+    if ($TemplatePath -and (Get-FileHash -LiteralPath $TemplatePath -Algorithm SHA256).Hash -cne $hash) {
         throw 'The system sshd_config differs from the Windows template. Preserve the existing SSH installation.'
     }
     return "$hash/$($info.CreationTimeUtc.Ticks)/$($info.LastWriteTimeUtc.Ticks)"
@@ -147,6 +148,12 @@ function Get-MeshServerConfig($Node, [string]$Account, [string]$Root) {
         $Node.LocalIp -eq $Node.PeerIp) { throw 'invalid-account-or-node' }
     $folder = $Root.Replace('\', '/')
     if ($folder -cnotmatch '\A[A-Za-z]:/[A-Za-z0-9_ /.-]+\z') { throw 'unexpected-install-path' }
+    $sftp = 'sftp-server.exe'
+    if ($Node.standalone) {
+        $bin = $standaloneDir.Replace('\', '/')
+        if ($bin -cnotmatch '\A[A-Za-z]:/[A-Za-z0-9_ /.-]+\z') { throw 'unexpected-runtime-path' }
+        $sftp = '"' + $bin + '/sftp-server.exe"'
+    }
     return @"
 AddressFamily inet
 Port 22
@@ -160,14 +167,14 @@ AuthorizedKeysFile "$folder/pair.pub"
 AllowAgentForwarding no
 AllowTcpForwarding local
 PermitOpen localhost:* 127.0.0.1:* [::1]:*
-Subsystem sftp sftp-server.exe
+Subsystem sftp $sftp
 "@
 }
 
 function Get-StockService {
     $item = Get-CimInstance Win32_Service -Filter "Name='sshd'"
     if (!$item -or $item.StartName -ne 'LocalSystem' -or $item.StartMode -ne 'Manual') {
-        throw 'Requires the built-in OpenSSH Server service in manual mode.'
+        throw 'Requires the verified OpenSSH Server service in manual mode.'
     }
     return $item
 }
@@ -282,7 +289,9 @@ function Assert-DefaultConfig {
     }
     if (Test-Path -LiteralPath $receipt) {
         Assert-ProtectedItem $receipt
-        if ([IO.File]::ReadAllText($receipt) -cne (Get-MeshTemplateStamp $defaultConfig $defaultTemplate)) {
+        # The admin-only receipt pinned the original template on its first creation.
+        # Switching server editions must not assume both ship an identical template.
+        if ([IO.File]::ReadAllText($receipt) -cne (Get-MeshTemplateStamp $defaultConfig)) {
             throw 'The Windows SSH configuration has changed.'
         }
     } elseif (Test-Path -LiteralPath $defaultConfig) {
@@ -302,28 +311,122 @@ function Get-Rules([string]$Store = 'PersistentStore') {
     Get-NetFirewallRule -PolicyStore $Store | Where-Object Name -in @($rule,$stockRule,$temporaryRule)
 }
 
-function Install-MeshCapability([string]$Name) {
-    $capability = Get-WindowsCapability -Online -Name $Name
-    if ($capability.State -eq 'Installed') { return }
-    if ($capability.State -ne 'NotPresent') { throw 'Windows OpenSSH is unavailable or awaiting a restart.' }
-    $result = Add-WindowsCapability -Online -Name $Name
-    if ($result.RestartNeeded) { throw 'Windows requires a restart. Reboot and pair again.' }
+function Write-MeshProgress([string]$Phase, $Percent = $null) {
+    $update = @{phase=$Phase; percent=$Percent} | ConvertTo-Json -Compress
+    [Console]::Out.WriteLine('@mesh:' + $update)
 }
 
-function Initialize-MeshOpenSsh {
+function Invoke-MeshCapabilityInstall([string]$Name, [string]$Phase) {
+    # DISM reports progress through the PowerShell host, not the success stream.
+    $pipeline = [PowerShell]::Create()
+    try {
+        $null = $pipeline.AddCommand('Add-WindowsCapability').AddParameter('Online').AddParameter('Name', $Name).AddParameter('ErrorAction', 'Stop')
+        return Invoke-MeshProgressPipeline $pipeline $Phase
+    } finally { $pipeline.Dispose() }
+}
+
+function Invoke-MeshProgressPipeline([PowerShell]$Pipeline, [string]$Phase) {
+    $task = $Pipeline.BeginInvoke()
+    $last = -1
+    while (!$task.AsyncWaitHandle.WaitOne(400)) {
+        $records = $Pipeline.Streams.Progress
+        if (!$records.Count) { continue }
+        $record = $records[$records.Count - 1]
+        $value = $record.PercentComplete
+        if ($record.RecordType -eq 'Processing' -and $value -ge 0 -and $value -le 100 -and $value -ne $last) {
+            Write-MeshProgress $Phase $value
+            $last = $value
+        }
+    }
+    return $Pipeline.EndInvoke($task)
+}
+
+function Get-MeshCapabilityError($Failure, [string]$Since) {
+    $ex = $Failure.Exception
+    while ($ex) {
+        if ($ex.Message -match '0x[89a-f][0-9a-f]{7}') { return $Matches[0] }
+        $hr = '0x{0:X8}' -f $ex.HResult
+        if ($hr -match '^0x80(0F|24|07)') { return $hr }
+        $ex = $ex.InnerException
+    }
+    # The localized DISM cmdlet can drop the HRESULT. Only use this invocation's record.
+    $log = Join-Path $env:SystemRoot 'Logs\DISM\dism.log'
+    $match = Get-Content -LiteralPath $log -Tail 100 -ErrorAction SilentlyContinue |
+        Where-Object { $_ -ge $Since -and $_ -match "^\d{4}-.+Error +DISM +API: PID=$PID .+DismAddCapabilityInternal\(hr:(0x[0-9a-f]{8})\)" } |
+        Select-Object -Last 1
+    if ($match -match 'hr:(0x[0-9a-f]{8})') { return $Matches[1] }
+}
+
+function Install-MeshCapability([string]$Name) {
+    $phase = if ($Name -like 'OpenSSH.Server*') { 'server' } else { 'client' }
+    $since = [DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
+    try {
+        $capability = Get-WindowsCapability -Online -Name $Name
+        if ($capability.State -eq 'Installed') { return }
+        if ($capability.State -ne 'NotPresent') { throw 'Windows OpenSSH is unavailable or awaiting a restart.' }
+        Write-MeshProgress $phase
+        $result = Invoke-MeshCapabilityInstall $Name $phase
+        if ($result.RestartNeeded) { throw 'Windows requires a restart. Reboot and pair again.' }
+    } catch {
+        $failure = $_
+        $code = Get-MeshCapabilityError $failure $since
+        throw "$Name $code $($failure.Exception.Message)"
+    }
+}
+
+function Assert-StandaloneAvailable {
+    Assert-FreePort
+    if ((Get-CimInstance Win32_Service -Filter "Name='sshd'") -or
+        (Get-Rules | Where-Object { $_.Name -eq $stockRule -and $_.Enabled -eq 'True' })) {
+        throw 'An SSH service or active Windows SSH rule already exists. The standalone server cannot replace it.'
+    }
+}
+
+function New-StandaloneService {
+    Assert-StandaloneAvailable
+    $null = New-Service -Name sshd -DisplayName 'RelayPilot OpenSSH Server' -BinaryPathName $command -StartupType Manual -ErrorAction Stop
+    $null = & "$system\sc.exe" privs sshd SeAssignPrimaryTokenPrivilege/SeTcbPrivilege/SeBackupPrivilege/SeRestorePrivilege/SeImpersonatePrivilege
+    if ($LASTEXITCODE) { throw 'Could not restrict the OpenSSH service privileges.' }
+}
+
+function Assert-StandaloneService($svc) {
+    if ($svc.PathName -ne $command -or $svc.DisplayName -ne 'RelayPilot OpenSSH Server' -or
+        $svc.StartName -ne 'LocalSystem' -or $svc.StartMode -ne 'Manual') {
+        throw 'Service ownership changed. Refusing to modify another SSH installation.'
+    }
+}
+
+function Remove-StandaloneService {
+    $svc = Get-CimInstance Win32_Service -Filter "Name='sshd'"
+    if (!$svc) { return }
+    Assert-StandaloneService $svc
+    if ($svc.State -ne 'Stopped') { Stop-Service -Name sshd -ErrorAction Stop }
+    if ((Invoke-CimMethod -InputObject $svc -MethodName Delete).ReturnValue -ne 0) {
+        throw 'Could not remove the standalone OpenSSH service.'
+    }
+}
+
+function Initialize-MeshOpenSsh([bool]$Standalone) {
     Assert-FreePort
     $existing = Get-CimInstance Win32_Service -Filter "Name='sshd'"
+    if ($Standalone) { Assert-StandaloneAvailable }
     if ($existing) { $null = Assert-IdleServer }
     $prior = @(Get-Rules)
     if ($prior.Name -contains $rule -or $prior.Name -contains $temporaryRule) {
         throw 'A managed SSH firewall rule already exists. Undo the old setup first.'
     }
-    if (!$existing -and $prior.Name -contains $stockRule) {
+    if (!$Standalone -and !$existing -and $prior.Name -contains $stockRule) {
         throw 'An existing SSH firewall rule has no matching built-in service.'
     }
     if (!(Test-Path -LiteralPath $keygen) -or !(Test-Path -LiteralPath "$system\OpenSSH\ssh.exe") -or
         !(Test-Path -LiteralPath "$system\OpenSSH\sftp.exe")) {
         Install-MeshCapability 'OpenSSH.Client~~~~0.0.1.0'
+    }
+    if ($Standalone) {
+        Write-MeshProgress 'standalone'
+        Install-MeshStandalone
+        Assert-TrustedOpenSsh
+        return
     }
     if (!$existing) {
         try { Install-MeshCapability 'OpenSSH.Server~~~~0.0.1.0' }
@@ -429,17 +532,21 @@ function Remove-PairFiles {
 }
 
 function Undo-MeshServer($State) {
-    Assert-StockPath $State.original
     if ($State.listener) { Remove-ManagedRule $temporaryRule }
-    $svc = Get-StockService
-    if ($svc.PathName -eq $command) {
-        if ($svc.State -ne 'Stopped') { Stop-Service -Name sshd -ErrorAction Stop }
-        Set-ServerPath $State.original
-    } elseif ($svc.PathName -ne $State.original -or $svc.State -ne 'Stopped') {
-        throw 'Service ownership changed. Refusing to overwrite another SSH installation.'
+    if ($State.standalone) {
+        if ($State.configHash) { Remove-StandaloneService }
+    } else {
+        Assert-StockPath $State.original
+        $svc = Get-StockService
+        if ($svc.PathName -eq $command) {
+            if ($svc.State -ne 'Stopped') { Stop-Service -Name sshd -ErrorAction Stop }
+            Set-ServerPath $State.original
+        } elseif ($svc.PathName -ne $State.original -or $svc.State -ne 'Stopped') {
+            throw 'Service ownership changed. Refusing to overwrite another SSH installation.'
+        }
     }
     if ($State.configHash) { Remove-ManagedRule $rule }
-    if ($State.restoreRule) { $null = Enable-NetFirewallRule -Name $stockRule -PolicyStore PersistentStore }
+    if (!$State.standalone -and $State.restoreRule) { $null = Enable-NetFirewallRule -Name $stockRule -PolicyStore PersistentStore }
     Remove-PairFiles
     Set-MeshMarker ''
 }
@@ -461,6 +568,10 @@ function Start-MeshServer($State) {
     $svc = Get-StockService
     if ($svc.PathName -ne $command -or $svc.State -notin @('Stopped','Running')) {
         throw 'Expected a RelayPilot-managed SSH service.'
+    }
+    if ($State.standalone) {
+        Assert-StandaloneService $svc
+        Assert-MeshStandalone
     }
     Assert-TrustedOpenSsh
     Assert-Account $State
@@ -511,9 +622,11 @@ function New-MeshPreparation($Request) {
     $null = Assert-MeshIdentity $Request
     Assert-EmptyDirectory
     Assert-DefaultConfig
-    $svc = Initialize-MeshOpenSsh
+    $svc = Initialize-MeshOpenSsh ([bool]$Request.standalone)
     # Windows Update can take minutes. Do not use the pre-install network snapshot.
+    Write-MeshProgress 'routes'
     $alias = Assert-MeshIdentity $Request
+    if ($Request.standalone) { Assert-StandaloneAvailable }
     Assert-EmptyDirectory
     Assert-DefaultConfig
     $state = [ordered]@{
@@ -521,12 +634,14 @@ function New-MeshPreparation($Request) {
         user = $Request.user; sid = $sid; alias = $alias
         localId = $Request.localId; localIp = $Request.localIp
         peerId = $Request.peerId; peerIp = $Request.peerIp
+        standalone = [bool]$Request.standalone
         original = $svc.PathName
-        restoreRule = [bool](Get-Rules | Where-Object { $_.Name -eq $stockRule -and $_.Enabled -eq 'True' })
+        restoreRule = !$Request.standalone -and [bool](Get-Rules | Where-Object { $_.Name -eq $stockRule -and $_.Enabled -eq 'True' })
     }
     Assert-Account $state
     New-ManagedDirectory
     try {
+        Write-MeshProgress 'keys'
         $state.hostKey = New-MeshHostKey
         $state.hostHash = (Get-FileHash -LiteralPath $hostKey).Hash
         Write-NewProtectedFile $pendingFile ($state | ConvertTo-Json -Compress)
@@ -545,17 +660,23 @@ function New-MeshPreparation($Request) {
 
 function Complete-MeshPreparation($Request, $State) {
     if ($State.configHash) { throw 'This pairing is already installed.' }
+    if ([bool]$State.standalone -ne [bool]$Request.standalone) { throw 'Server choice changed. Pair again.' }
     foreach ($name in @('program','listener','user','localId','localIp','peerId','peerIp')) {
         if ($State.$name -cne $Request.$name) { throw 'Pairing details changed. Pair again.' }
     }
     $key = Get-MeshEd25519 $Request.peerKey
     if ($key -ceq $State.hostKey) { throw 'Refusing to use the SSH host key as a client key.' }
     try {
+        if ($State.standalone) {
+            Assert-StandaloneAvailable
+            Assert-MeshStandalone
+        }
         Assert-TrustedOpenSsh
         Assert-DefaultConfig
         Assert-Account $State
         Assert-HostKey $State
-        if ((Assert-IdleServer).PathName -ne $State.original -or (Assert-MeshIdentity $State) -cne $State.alias) {
+        if ((!$State.standalone -and (Assert-IdleServer).PathName -ne $State.original) -or
+            (Assert-MeshIdentity $State) -cne $State.alias) {
             throw 'The local service or Tailscale adapter changed.'
         }
         if ($State.listener) { Remove-ManagedRule $temporaryRule }
@@ -567,7 +688,8 @@ function Complete-MeshPreparation($Request, $State) {
         Write-NewProtectedFile $stateFile ($State | ConvertTo-Json -Compress)
         [IO.File]::Delete($pendingFile)
         New-ScopedRule $State $rule $sshd
-        Set-ServerPath $command
+        if ($State.standalone) { New-StandaloneService }
+        else { Set-ServerPath $command }
         Start-MeshServer $State
         Set-MeshMarker 'installed'
     } catch {
@@ -578,8 +700,7 @@ function Complete-MeshPreparation($Request, $State) {
 
 function Invoke-MeshManaged($Request) {
     $action = $Request.action
-    if ($action -ceq 'prepare') { return New-MeshPreparation $Request }
-    if ($action -cnotin @('abort','commit','undo','start')) { throw 'Unsupported SSH operation.' }
+    if ($action -cnotin @('prepare','abort','commit','undo','start')) { throw 'Unsupported SSH operation.' }
     if ($action -in @('commit','abort')) { Assert-MeshSession $Request }
     $file = $null
     if (Test-Path -LiteralPath $root) {
@@ -587,13 +708,21 @@ function Invoke-MeshManaged($Request) {
         if (Test-Path -LiteralPath $stateFile) { $file = $stateFile }
         elseif (Test-Path -LiteralPath $pendingFile) { $file = $pendingFile }
     }
-    if (!$file) {
+    if ($action -eq 'prepare') {
+        $standalone = $Request.standalone -is [bool] -and $Request.standalone
+        if ($null -ne $Request.standalone -and $Request.standalone -isnot [bool]) { throw 'Invalid server choice.' }
+    } elseif ($file) {
+        Assert-ProtectedItem $file
+        $state = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+        $standalone = $state.standalone -eq $true
+    } else {
         if ($action -eq 'abort') { return @{} }
         if ($action -eq 'undo') {
             # Never report a successful revocation if a previous operation
             # lost the record needed to undo the service or firewall changes.
             $svc = Get-CimInstance Win32_Service -Filter "Name='sshd'"
-            if ($svc.PathName -eq $command -or (Get-Rules | Where-Object Name -in @($rule,$temporaryRule))) {
+            if ($svc.PathName -eq $command -or $svc.DisplayName -eq 'RelayPilot OpenSSH Server' -or
+                (Get-Rules | Where-Object Name -in @($rule,$temporaryRule))) {
                 throw 'Managed SSH records are missing. Check the service and firewall before continuing.'
             }
             Assert-EmptyDirectory
@@ -602,8 +731,13 @@ function Invoke-MeshManaged($Request) {
         }
         throw 'No matching SSH setup found.'
     }
-    Assert-ProtectedItem $file
-    $state = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+    # Only the protected record selects paths for start, rollback and removal.
+    if ($standalone) {
+        $sshd = Join-Path $standaloneDir 'sshd.exe'
+        $defaultTemplate = Join-Path $standaloneDir 'sshd_config_default'
+        $command = '"' + $sshd + '" -f "' + $config + '"'
+    }
+    if ($action -eq 'prepare') { return New-MeshPreparation $Request }
     if ($action -in @('commit','abort') -and $state.session -cne $Request.session) {
         throw 'The SSH session is no longer current.'
     }

@@ -3,6 +3,7 @@
 use super::{
     client,
     exchange::{Endpoint, nonce, read_frame, valid_key, valid_nonce, write_frame},
+    setup::{self, MeshSetupPhase},
 };
 use anyhow::{Context as _, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -18,7 +19,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::AsyncWriteExt as _,
+    io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader},
     net::windows::named_pipe::{ClientOptions, NamedPipeClient, NamedPipeServer, ServerOptions},
     process::Command,
     time::timeout,
@@ -39,13 +40,23 @@ pub(super) enum Request {
     Install,
     Start,
     Undo,
-    Prepare(Endpoint),
+    Prepare(Endpoint, bool),
     Commit(String),
     Abort,
     Finish,
 }
 
-type Reply = Result<Value, String>;
+#[derive(Serialize, Deserialize, Debug)]
+struct Update {
+    phase: MeshSetupPhase,
+    percent: Option<u8>,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+enum Reply {
+    Progress(Update),
+    Complete(Result<Value, String>),
+}
 
 fn pipe_name(session: &str) -> String {
     format!(r"\\.\pipe\RelayPilot-Setup-{session}")
@@ -115,10 +126,17 @@ impl Worker {
 
     pub async fn request(&mut self, req: Request) -> Result<Value> {
         write_frame(&mut self.pipe, &req).await?;
-        let result: Reply = timeout(Duration::from_secs(1250), read_frame(&mut self.pipe))
-            .await
-            .context("等待 Windows 组件超时。")??;
-        result.map_err(anyhow::Error::msg)
+        // A progress frame must not reset the deadline for the operation.
+        timeout(Duration::from_secs(1250), async {
+            loop {
+                match read_frame(&mut self.pipe).await? {
+                    Reply::Progress(update) => setup::phase(update.phase, update.percent),
+                    Reply::Complete(result) => return result.map_err(anyhow::Error::msg),
+                }
+            }
+        })
+        .await
+        .context("等待 Windows 组件超时。")?
     }
 }
 
@@ -166,7 +184,7 @@ try {
 }
 "#;
 
-async fn invoke(source: &str, data: Value) -> Result<Value> {
+async fn invoke(source: &str, data: Value, mut pipe: Option<&mut NamedPipeClient>) -> Result<Value> {
     let system = client::windows_dir().map_err(anyhow::Error::msg)?.join("System32");
     let mut child = Command::new(system.join(r"WindowsPowerShell\v1.0\powershell.exe"))
         .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", DRIVER])
@@ -185,9 +203,29 @@ async fn invoke(source: &str, data: Value) -> Result<Value> {
     let mut input = child.stdin.take().context("缺少系统组件输入流。")?;
     input.write_all(bytes.as_bytes()).await?;
     drop(input);
-    let out = timeout(Duration::from_secs(1200), child.wait_with_output())
-        .await
-        .context("系统组件操作超时。")??;
+    let stdout = child.stdout.take().context("缺少系统组件输出流。")?;
+    let collect = async {
+        let mut lines = BufReader::new(stdout).lines();
+        let mut json = String::new();
+        while let Some(line) = lines.next_line().await? {
+            if let Some(record) = line.strip_prefix("@mesh:") {
+                if let (Some(channel), Ok(update)) = (pipe.as_deref_mut(), serde_json::from_str::<Update>(record)) {
+                    // If the UI exits, let Windows finish servicing and run the rollback below.
+                    if write_frame(channel, &Reply::Progress(update)).await.is_err() {
+                        pipe = None;
+                    }
+                }
+            } else {
+                json.push_str(&line);
+            }
+        }
+        Ok::<_, std::io::Error>(json)
+    };
+    let (out, json) = timeout(Duration::from_secs(1200), async {
+        tokio::try_join!(child.wait_with_output(), collect)
+    })
+    .await
+    .context("系统组件操作超时。")??;
     if !out.status.success() {
         let text = String::from_utf8_lossy(&out.stderr)
             .trim()
@@ -196,16 +234,23 @@ async fn invoke(source: &str, data: Value) -> Result<Value> {
             .collect::<String>();
         bail!("Windows 配置失败。{text}");
     }
-    serde_json::from_slice(&out.stdout).context("Windows 组件返回了无效状态。")
+    serde_json::from_str(&json).context("Windows 组件返回了无效状态。")
 }
 
-async fn managed(action: &str, session: &str, endpoint: Option<&Endpoint>, key: Option<&str>) -> Result<Value> {
+async fn managed(
+    action: &str,
+    session: &str,
+    endpoint: Option<(&Endpoint, bool)>,
+    key: Option<&str>,
+    pipe: Option<&mut NamedPipeClient>,
+) -> Result<Value> {
     let mut data = match endpoint {
-        Some(node) => {
+        Some((node, standalone)) => {
             node.validate()?;
             let mut fields = serde_json::to_value(node)?;
             fields["program"] = json!(executable()?);
             fields["listener"] = json!(node.listener());
+            fields["standalone"] = json!(standalone);
             fields
         }
         None => json!({}),
@@ -216,7 +261,8 @@ async fn managed(action: &str, session: &str, endpoint: Option<&Endpoint>, key: 
         ensure!(valid_key(key), "Invalid peer key");
         data["peerKey"] = json!(key);
     }
-    invoke(include_str!("managed.ps1"), data).await
+    let script = concat!(include_str!("standalone.ps1"), "\n", include_str!("managed.ps1"));
+    invoke(script, data, pipe).await
 }
 
 async fn receive(pipe: &mut NamedPipeClient) -> Result<Request> {
@@ -224,17 +270,18 @@ async fn receive(pipe: &mut NamedPipeClient) -> Result<Request> {
 }
 
 async fn reply(pipe: &mut NamedPipeClient, result: Result<Value>) -> Result<()> {
-    let message: Reply = result.map_err(|e| e.to_string());
+    let message = Reply::Complete(result.map_err(|e| e.to_string()));
     write_frame(pipe, &message).await
 }
 
 // Abort on disconnect, including when the UI exits while waiting for the other PC.
-async fn pairing(pipe: &mut NamedPipeClient, session: &str, endpoint: &Endpoint) -> Result<()> {
-    let host = managed("prepare", session, Some(endpoint), None).await?;
+async fn pairing(pipe: &mut NamedPipeClient, session: &str, endpoint: &Endpoint, standalone: bool) -> Result<()> {
+    let selected = Some((endpoint, standalone));
+    let host = managed("prepare", session, selected, None, Some(pipe)).await?;
     reply(pipe, Ok(host)).await?;
     match receive(pipe).await? {
         Request::Commit(key) => {
-            let done = managed("commit", session, Some(endpoint), Some(&key)).await?;
+            let done = managed("commit", session, selected, Some(&key), None).await?;
             reply(pipe, Ok(done)).await?;
         }
         Request::Abort => bail!("cancel"),
@@ -253,12 +300,12 @@ pub async fn admin_entry() -> Result<()> {
     let mut pipe = ClientOptions::new().open(pipe_name(session))?;
     verify_parent(&pipe, args[2].parse()?)?;
     let result = match receive(&mut pipe).await? {
-        Request::Install => invoke(include_str!("install.ps1"), json!({})).await,
-        Request::Undo => managed("undo", session, None, None).await,
-        Request::Start => managed("start", session, None, None).await,
-        Request::Prepare(endpoint) => {
-            if let Err(err) = pairing(&mut pipe, session, &endpoint).await {
-                let rollback = managed("abort", session, None, None).await;
+        Request::Install => invoke(include_str!("install.ps1"), json!({}), None).await,
+        Request::Undo => managed("undo", session, None, None, None).await,
+        Request::Start => managed("start", session, None, None, None).await,
+        Request::Prepare(endpoint, standalone) => {
+            if let Err(err) = pairing(&mut pipe, session, &endpoint, standalone).await {
+                let rollback = managed("abort", session, None, None, None).await;
                 match rollback {
                     Ok(_) if err.to_string() == "cancel" => Ok(json!({})),
                     Ok(_) => Err(err),
@@ -279,9 +326,9 @@ mod tests {
     #[tokio::test]
     async fn native_driver_treats_data_as_data() -> Result<()> {
         let data = json!({"field":"测试 '; throw 'bad'; #\n\\\"" });
-        let r = invoke("$request | ConvertTo-Json -Compress", data.clone()).await?;
+        let r = invoke("$request | ConvertTo-Json -Compress", data.clone(), None).await?;
         assert_eq!(r, data);
-        assert!(invoke("throw '拒绝测试'", json!({})).await.is_err());
+        assert!(invoke("throw '拒绝测试'", json!({}), None).await.is_err());
         Ok(())
     }
     #[tokio::test]
@@ -295,6 +342,22 @@ mod tests {
         server.connect().await?;
         verify_parent(&client, std::process::id())?;
         assert!(verify_parent(&client, 0).is_err());
+        let sample = r#"
+[Console]::Out.WriteLine('@mesh:{"phase":"server","percent":47}')
+[Console]::Out.WriteLine('@mesh:{"phase":"keys","percent":null}')
+Write-Output '{}'
+"#;
+        let result = invoke(sample, json!({}), Some(&mut client)).await?;
+        assert_eq!(result, json!({}));
+        let frames = timeout(Duration::from_secs(5), async {
+            Ok::<_, anyhow::Error>((read_frame(&mut server).await?, read_frame(&mut server).await?))
+        })
+        .await??;
+        let (Reply::Progress(first), Reply::Progress(second)) = frames else {
+            bail!("expected only progress frames before the result");
+        };
+        assert_eq!((first.phase, first.percent), (MeshSetupPhase::Server, Some(47)));
+        assert_eq!((second.phase, second.percent), (MeshSetupPhase::Keys, None));
         write_frame(&mut server, &Request::Finish).await?;
         assert!(matches!(receive(&mut client).await?, Request::Finish));
         Ok(())

@@ -2,10 +2,12 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   LinearProgress,
   Paper,
   Stack,
@@ -15,7 +17,7 @@ import {
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import type { MeshSnapshot } from '@/services/bindings'
+import type { MeshSetupStatus, MeshSnapshot } from '@/services/bindings'
 
 import type { SetupRequest, useMeshSetup } from './use-mesh-setup'
 
@@ -69,6 +71,71 @@ export function ManagedSsh({ snapshot, stale, request }: SetupProps) {
   )
 }
 
+function SetupProgress({ status }: { status: MeshSetupStatus }) {
+  const { t } = useTranslation()
+  const { phase, percent, elapsedSecs, stage } = status
+  const downloading = phase === 'standalone' && percent != null
+  const title = downloading
+    ? t('connections.mesh.pairing.downloading')
+    : phase
+      ? t(`connections.mesh.pairing.phase.${phase}`)
+      : t(
+          stage === 'applying'
+            ? 'connections.mesh.pairing.applying'
+            : 'connections.mesh.pairing.preparing',
+        )
+  const elapsed = [Math.floor(elapsedSecs / 60), elapsedSecs % 60]
+    .map((value) => String(value).padStart(2, '0'))
+    .join(':')
+  const windowsInstall = phase === 'client' || phase === 'server'
+  return (
+    <Stack spacing={1}>
+      <Typography variant="subtitle2">{title}</Typography>
+      {percent != null && (
+        <LinearProgress
+          aria-label={title}
+          variant="determinate"
+          value={percent}
+          sx={{ height: 6, borderRadius: 1 }}
+        />
+      )}
+      <Stack
+        direction="row"
+        sx={{
+          flexWrap: 'wrap',
+          gap: 1,
+          justifyContent: 'space-between',
+          color: 'text.secondary',
+          fontVariantNumeric: 'tabular-nums',
+        }}
+      >
+        <Typography variant="caption" aria-live="off">
+          {t('connections.mesh.pairing.elapsed', { elapsed })}
+        </Typography>
+        {percent != null && (
+          <Typography variant="caption" color="text.primary">
+            {t(
+              downloading
+                ? 'connections.mesh.pairing.downloadPercent'
+                : 'connections.mesh.pairing.percent',
+              { percent },
+            )}
+          </Typography>
+        )}
+      </Stack>
+      {windowsInstall && (
+        <Typography variant="body2" color="text.secondary">
+          {t(
+            percent == null
+              ? 'connections.mesh.pairing.noPercent'
+              : 'connections.mesh.pairing.windowsProgress',
+          )}
+        </Typography>
+      )}
+    </Stack>
+  )
+}
+
 export function MeshSetupDialog({
   snapshot,
   stale,
@@ -81,6 +148,8 @@ export function MeshSetupDialog({
   const { t } = useTranslation()
   const { request, status, busy, run, close, pollError } = setup
   const [user, setUser] = useState(snapshot.localUser.toLowerCase())
+  const [standalone, setStandalone] = useState(false)
+  const serverMissing = snapshot.sshServer === 'missing'
   const label = request?.action ?? (status?.peerId ? 'pair' : 'managed')
   const peerId = request?.action === 'pair' ? request.peer.id : status?.peerId
   const current = snapshot.peers.find((peer) => peer.id === peerId)
@@ -95,6 +164,13 @@ export function MeshSetupDialog({
     !snapshot.managed
   const stage = setup.cancelling ? 'cancelling' : status?.stage
   const { inProgress } = setup
+  const sourceMissing =
+    stage === 'error' &&
+    /0x800f(?:081f|0906|0915|0954)\b/i.test(status?.error ?? '')
+  const offerStandalone =
+    sourceMissing &&
+    serverMissing &&
+    /OpenSSH\.Server/i.test(status?.error ?? '')
   const canCancel =
     stage === 'waiting' || stage === 'verify' || stage === 'confirming'
   const canConfirm =
@@ -147,6 +223,35 @@ export function MeshSetupDialog({
               <Typography variant="body2">
                 {t('connections.mesh.pairing.permissions')}
               </Typography>
+              {(serverMissing || standalone) && (
+                <Box>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={standalone}
+                        disabled={busy}
+                        onChange={(event) =>
+                          setStandalone(event.target.checked)
+                        }
+                        size="small"
+                      />
+                    }
+                    label={t('connections.mesh.pairing.standalone')}
+                  />
+                  {standalone && (
+                    <Typography
+                      variant="body2"
+                      color={serverMissing ? 'text.secondary' : 'error'}
+                    >
+                      {t(
+                        serverMissing
+                          ? 'connections.mesh.pairing.standaloneHint'
+                          : 'connections.mesh.pairing.serverDetected',
+                      )}
+                    </Typography>
+                  )}
+                </Box>
+              )}
               <Alert severity={canPair ? 'info' : 'warning'}>
                 {t(
                   canPair
@@ -165,12 +270,13 @@ export function MeshSetupDialog({
               )}
             </Alert>
           )}
-          {(busy || (inProgress && stage !== 'verify')) && <LinearProgress />}
+          {busy && <LinearProgress />}
+          {(stage === 'preparing' || stage === 'applying') && status && (
+            <SetupProgress status={status} />
+          )}
           {(stage === 'cancelling' ||
-            stage === 'preparing' ||
             stage === 'waiting' ||
-            stage === 'confirming' ||
-            stage === 'applying') && (
+            stage === 'confirming') && (
             <Typography variant="body2">
               {t(`connections.mesh.pairing.${stage}`)}
             </Typography>
@@ -219,7 +325,18 @@ export function MeshSetupDialog({
           )}
           {stage === 'error' && (
             <Alert severity="error" sx={{ userSelect: 'text' }}>
-              {status?.error || t('connections.mesh.pairing.error')}
+              {sourceMissing && (
+                <Typography variant="body2" sx={{ mb: 1 }}>
+                  {t(
+                    offerStandalone
+                      ? 'connections.mesh.pairing.serverSourceMissing'
+                      : 'connections.mesh.pairing.sourceMissing',
+                  )}
+                </Typography>
+              )}
+              <Typography variant={sourceMissing ? 'caption' : 'body2'}>
+                {status?.error || t('connections.mesh.pairing.error')}
+              </Typography>
             </Alert>
           )}
           {pollError && (
@@ -235,19 +352,35 @@ export function MeshSetupDialog({
             {t(status ? 'shared.actions.close' : 'shared.actions.cancel')}
           </Button>
         )}
+        {offerStandalone && current && (
+          <Button
+            disabled={busy || !canPair}
+            onClick={() => {
+              close()
+              setup.setRequest({ action: 'pair', peer: current })
+            }}
+          >
+            {t('connections.mesh.pairing.reviewOptions')}
+          </Button>
+        )}
         {!status && request && (
           <Button
             variant="contained"
             color={request.action === 'undo' ? 'error' : 'primary'}
             disabled={
               busy ||
-              (request.action === 'pair' && (!canPair || !validUser)) ||
+              (request.action === 'pair' &&
+                (!canPair || !validUser || (standalone && !serverMissing))) ||
               (request.action === 'start' &&
                 (stale || snapshot.state !== 'running'))
             }
             onClick={() =>
               request.action === 'pair'
-                ? void run('pair', request.peer.id, user)
+                ? void run(
+                    standalone ? 'pairStandalone' : 'pair',
+                    request.peer.id,
+                    user,
+                  )
                 : void run(request.action)
             }
           >

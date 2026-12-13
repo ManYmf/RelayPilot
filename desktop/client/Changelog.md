@@ -19,6 +19,13 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v2.5.17 · Windows 正式版
+
+- 新增 SSH 配对步骤和耗时显示，Windows 提供安装进度时同步显示百分比。
+- 优化配对等待提示，说明本机准备完成后最多等待对方 3 分钟。
+- 新增 OpenSSH 安装失败提示，可在缺少服务端时手动选择独立版服务端（预览）。
+- 新增 Tailscale 连接较慢时的登录和设备审批提示。
+
 ## v2.5.16 · Windows 正式版
 
 - 新增启动检查、后台下载和下次启动自动安装，可在设置中关闭或手动检查。

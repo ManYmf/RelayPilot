@@ -5,7 +5,7 @@ $file = Join-Path $PSScriptRoot '..\client\src-tauri\src\mesh\managed.ps1'
 $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($file, [ref]$null, [ref]$errors)
 if ($errors) { throw $errors[0].Message }
-$skip = @('Get-MeshStatus','Get-MeshRoute','Set-MeshMarker','Assert-TrustedOpenSsh',
+$skip = @('Get-MeshStatus','Get-MeshRoute','Set-MeshMarker','Assert-TrustedOpenSsh','Invoke-MeshCapabilityInstall','New-StandaloneService',
     'New-ManagedDirectory','Assert-ProtectedItem','Write-NewProtectedFile','New-MeshHostKey','Assert-ServerConfig')
 foreach ($statement in $ast.EndBlock.Statements) {
     if ($statement -is [Management.Automation.Language.FunctionDefinitionAst] -and $statement.Name -notin $skip) {
@@ -28,6 +28,7 @@ function Assert-Error([scriptblock]$Operation, [string]$Expected) {
 $dir = Join-Path ([IO.Path]::GetTempPath()) ('RelayPilot-Test-' + [guid]::NewGuid().ToString('N'))
 $root = Join-Path $dir 'RelayPilotMeshSSH'
 $system = $dir
+$standaloneDir = $dir
 $sshd = Join-Path $dir 'mock-sshd.exe'
 $keygen = Join-Path $dir 'mock-keygen.exe'
 $defaultConfig = Join-Path $dir 'default'
@@ -53,7 +54,8 @@ $inputData = @{
 $status = '{"Self":{"ID":"A","TailscaleIPs":["100.64.0.2"]},"Peer":{"nodekey:1":{"Online":true,"ID":"B","TailscaleIPs":["100.64.0.3"]}}}' | ConvertFrom-Json
 $db = @{
     marker=''; rules=@{}; route='Tailscale Tunnel'; service=$null; installed=@()
-    failStart=$false; account='sid-alice'; occupied=$false
+    failStart=$false; failInstall=$false; account='sid-alice'; occupied=$false
+    phases=@(); installCalls=@()
 }
 
 # Mocks for every elevated effect. No real process is launched.
@@ -68,6 +70,10 @@ function Resolve-MeshLocalSid { if ($db.aliasMismatch) {return 'different'}; ret
 function Get-LocalUser { @{ Name='Alice'; Enabled=$true; PrincipalSource=$db.source; SID=@{Value=$db.account} } }
 function Get-CimInstance { $db.service }
 function Invoke-CimMethod($InputObject, $MethodName, $Arguments) {
+    if ($MethodName -eq 'Delete' -and $InputObject.State -eq 'Stopped' -and $InputObject.DisplayName -eq 'RelayPilot OpenSSH Server') {
+        $db.service = $null
+        return @{ ReturnValue=0 }
+    }
     if ($MethodName -ne 'Change' -or $InputObject.State -ne 'Stopped') { throw 'Unexpected service operation' }
     $db.service.PathName = $Arguments.PathName
     @{ ReturnValue=0 }
@@ -87,13 +93,31 @@ function Get-NetTCPConnection {
 function Get-WindowsCapability([switch]$Online,$Name) {
     if ($Name -in $db.installed) { @{State='Installed'} } else { @{State='NotPresent'} }
 }
-function Add-WindowsCapability([switch]$Online,$Name) {
+function Write-MeshProgress($Phase,$Percent) {
+    $db.phases += [pscustomobject]@{ Phase=$Phase; Percent=$Percent }
+}
+function Invoke-MeshCapabilityInstall($Name,$Phase) {
+    if (!$Phase) { throw 'Missing capability phase' }
+    $db.installCalls += $Name
+    if ($Name -eq 'OpenSSH.Server~~~~0.0.1.0' -and $db.failInstall) {
+        throw [Runtime.InteropServices.COMException]::new('Mock install failed',-2146498529)
+    }
     $db.installed += $Name
     if ($Name -eq 'OpenSSH.Server~~~~0.0.1.0') {
         $db.service = @{ StartName='LocalSystem'; PathName=$sshd; StartMode='Manual'; State='Stopped'; ProcessId=123 }
         $db.rules[$stockRule]=[pscustomobject]@{Name=$stockRule; Enabled='True'}
     }
     @{ RestartNeeded=$false }
+}
+function Add-WindowsCapability { throw 'Add-WindowsCapability must not be called.' }
+function Install-MeshStandalone {
+    $db.downloaded = $true
+    if ($db.race) { $db.rules[$stockRule]=[pscustomobject]@{Name=$stockRule; Enabled='True'} }
+}
+function Assert-MeshStandalone { if (!$db.downloaded) { throw 'Runtime changed' } }
+function New-StandaloneService {
+    Assert-StandaloneAvailable
+    $db.service = @{ StartName='LocalSystem'; PathName=$command; StartMode='Manual'; State='Stopped'; ProcessId=123; DisplayName='RelayPilot OpenSSH Server' }
 }
 function Get-NetFirewallRule { $db.rules.Values }
 function New-NetFirewallRule($Name,$DisplayName,$PolicyStore,$Enabled,$Direction,$Action,$Profile,
@@ -168,8 +192,37 @@ try {
     $db.occupied = $false
     Assert-Condition (!$db.installed) 'no changes on unsafe setup'
 
+    $pipeline = [PowerShell]::Create()
+    try {
+        $null = $pipeline.AddScript('Write-Progress -Activity Test -PercentComplete 47; Start-Sleep -Milliseconds 1050; @{RestartNeeded=$false}')
+        $sample = Invoke-MeshProgressPipeline $pipeline 'server'
+        Assert-Condition ($db.phases.Count -eq 1 -and $db.phases[0].Percent -eq 47 -and $sample.RestartNeeded -eq $false) 'real progress stream isolated from result'
+        $db.phases=@()
+    } finally { $pipeline.Dispose() }
+
+    & {
+        function Get-Content {
+            "2026-12-13 12:35:55, Error DISM API: PID=$PID TID=42 DismAddCapabilityInternal(hr:0x800f081f)"
+            "2026-12-13 12:35:55, Error DISM API: PID=$($PID+1) TID=7 DismAddCapabilityInternal(hr:0x800f0954)"
+        }
+        $localized = @{ Exception = [Exception]::new('Missing installation source') }
+        Assert-Condition ((Get-MeshCapabilityError $localized '2026-12-13 12:26:14') -eq '0x800f081f') 'match only our DISM process'
+        Assert-Condition (!(Get-MeshCapabilityError $localized '2026-12-13 12:36:00')) 'ignore a previous attempt'
+    }
+
+    $db.failInstall=$true
+    Assert-Error { Invoke-TestAction 'prepare' } 'OpenSSH.Server*0x800F081F'
+    Assert-Condition (!$db.marker -and !$db.service -and !$db.rules.Count -and !$db.downloaded) 'no automatic fallback on missing source'
+    Assert-Condition (($db.phases.Phase -join ',') -eq 'client,server') 'component progress'
+    Assert-Condition ('OpenSSH.Server~~~~0.0.1.0' -notin $db.installed) 'failed server install leaves no sshd'
+    $db.failInstall = $false
+    $db.installed = @()
+    $db.installCalls = @()
+    $db.phases = @()
+
     Invoke-TestAction 'prepare'
     Assert-Condition (($db.installed -join ',') -ceq 'OpenSSH.Client~~~~0.0.1.0,OpenSSH.Server~~~~0.0.1.0') 'client and server'
+    Assert-Condition ($db.phases.Count) 'progress reports install phases'
     Assert-Condition ($db.marker -eq 'prepared' -and $db.rules[$temporaryRule].Program -eq $inputData.program) 'temporary rule'
     Assert-Condition ($db.rules[$stockRule].Enabled -eq 'False' -and $db.service.State -eq 'Stopped') 'no unrestricted service'
     Assert-Error { Invoke-TestAction 'prepare' } 'already exists'
@@ -238,8 +291,49 @@ try {
     Invoke-TestAction 'undo'
     Assert-Condition (!$db.marker) 'cleanup stale status without touching a service'
     Assert-Condition ((Get-ChildItem -LiteralPath $root -Force).Name -eq 'windows-template.stamp') 'only template receipt retained'
+
+    $inputData.standalone = $true
+    [IO.File]::WriteAllText((Join-Path $dir 'sshd_config_default'),'different standalone template')
+    Assert-Error { Invoke-TestAction 'prepare' } 'cannot replace'
+    Assert-Condition (!$db.downloaded) 'preserve a pre-existing service'
+    $db.rules=@{}
+    $db.service=$null
+    $db.installed=@('OpenSSH.Client~~~~0.0.1.0')
+    $db.installCalls=@()
+    $db.race=$true
+    Assert-Error { Invoke-TestAction 'prepare' } 'cannot replace'
+    Assert-Condition ($db.rules[$stockRule].Enabled -eq 'True' -and !$db.marker) 'do not touch stock rule added during download'
+    $db.race=$false
+    $db.rules=@{}
+    Invoke-TestAction 'prepare'
+    Assert-Condition ($db.downloaded -and !$db.service -and !$db.installCalls.Count) 'no server before confirmation, no Windows server installation'
+    $inputData.standalone = $false
+    Assert-Error { Invoke-TestAction 'commit' } 'choice changed'
+    Invoke-TestAction 'abort'
+    $inputData.standalone = $true
+    Invoke-TestAction 'prepare'
+    $db.failStart=$true
+    Assert-Error { Invoke-TestAction 'commit' } 'mock start failure'
+    Assert-Condition (!$db.service -and !$db.marker -and !$db.rules.Count) 'standalone rollback'
+    $db.failStart=$false
+    Invoke-TestAction 'prepare'
+    Invoke-TestAction 'commit'
+    Assert-Condition ($db.service.State -eq 'Running' -and $db.rules[$rule].Program -eq (Join-Path $dir 'sshd.exe')) 'scoped standalone server'
+    Assert-Condition ([IO.File]::ReadAllText($config).Contains('/sftp-server.exe"')) 'explicit standalone SFTP binary'
+    $db.service.State='Stopped'
+    $db.downloaded=$false
+    Assert-Error { Invoke-TestAction 'start' } 'Runtime changed'
+    $db.downloaded=$true
+    Invoke-TestAction 'start'
+    $db.service.DisplayName='Other service'
+    Assert-Error { Invoke-TestAction 'start' } 'ownership changed'
+    Assert-Error { Invoke-TestAction 'undo' } 'ownership changed'
+    $db.service.DisplayName='RelayPilot OpenSSH Server'
+    Invoke-TestAction 'undo'
+    Assert-Condition (!$db.service -and !$db.marker -and !$db.rules.Count) 'standalone undo removes the owned service'
     Write-Output "PASS managed SSH offline on PowerShell $($PSVersionTable.PSVersion)"
 } finally {
+    [IO.File]::Delete((Join-Path $dir 'sshd_config_default'))
     foreach ($leaf in @($pair,$config,$pendingFile,$stateFile,$hostKey,"$hostKey.pub",$receipt,$defaultConfig,$defaultTemplate,$inputData.program)) {
         if ($leaf.StartsWith($dir + '\') -and [IO.File]::Exists($leaf)) { [IO.File]::Delete($leaf) }
     }

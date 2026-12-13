@@ -1,12 +1,31 @@
 use super::{OPERATION, WAKE};
 use parking_lot::Mutex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::time::Instant;
 use tokio::sync::mpsc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum MeshSetupPhase {
+    Preflight,
+    Elevation,
+    Checking,
+    Client,
+    Server,
+    Standalone,
+    Keys,
+    Routes,
+    Verification,
+    Rollback,
+}
 
 #[derive(Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MeshSetupStatus {
     stage: String,
+    phase: Option<MeshSetupPhase>,
+    percent: Option<u8>,
+    elapsed_secs: u32,
     peer_id: Option<String>,
     code: Option<String>,
     remote_user: Option<String>,
@@ -21,6 +40,7 @@ pub(super) enum Decision {
 
 struct Setup {
     snapshot: MeshSetupStatus,
+    started: Option<Instant>,
     channel: Option<mpsc::UnboundedSender<Decision>>,
 }
 
@@ -29,13 +49,28 @@ impl Setup {
         Self {
             snapshot: MeshSetupStatus {
                 stage: String::new(),
+                phase: None,
+                percent: None,
+                elapsed_secs: 0,
                 peer_id: None,
                 code: None,
                 remote_user: None,
                 error: None,
             },
+            started: None,
             channel: None,
         }
+    }
+
+    fn update_elapsed(&mut self) {
+        if let Some(started) = self.started {
+            self.snapshot.elapsed_secs = started.elapsed().as_secs().try_into().unwrap_or(u32::MAX);
+        }
+    }
+
+    fn set_phase(&mut self, phase: Option<MeshSetupPhase>, percent: Option<u8>) {
+        self.snapshot.phase = phase;
+        self.snapshot.percent = percent.filter(|p| *p <= 100 && phase.is_some());
     }
 
     fn decide(&mut self, action: &str, id: Option<&str>, code: Option<&str>) -> Result<(), String> {
@@ -72,8 +107,17 @@ pub(super) fn busy() -> bool {
 }
 
 #[cfg(windows)]
+pub(super) fn phase(phase: MeshSetupPhase, percent: Option<u8>) {
+    let mut job = JOB.lock();
+    if job.channel.is_some() {
+        job.set_phase(Some(phase), percent);
+    }
+}
+
+#[cfg(windows)]
 pub(super) fn progress(stage: &str, verification: Option<(String, String)>) {
     let mut job = JOB.lock();
+    job.set_phase(None, None);
     job.snapshot.stage = stage.into();
     if let Some((user, code)) = verification {
         job.snapshot.remote_user = Some(user);
@@ -134,6 +178,7 @@ pub(super) async fn command(action: &str, id: Option<String>, user: Option<Strin
         if job.snapshot.stage.is_empty() {
             job.snapshot.stage = "idle".into();
         }
+        job.update_elapsed();
         return Ok(job.snapshot.clone());
     }
     if !cfg!(windows) {
@@ -141,13 +186,16 @@ pub(super) async fn command(action: &str, id: Option<String>, user: Option<Strin
     }
     let _operation = OPERATION.lock().await;
     match action {
-        "pair" if id.as_deref().is_some_and(|s| !s.is_empty()) && user.is_some() => {}
+        "pair" | "pairStandalone" if id.as_deref().is_some_and(|s| !s.is_empty()) && user.is_some() => {}
         "start" | "undo" if id.is_none() && user.is_none() => {}
         _ => return Err("无效的 SSH 配置请求。".into()),
     }
     let (tx, rx) = mpsc::unbounded_channel();
     let snapshot = MeshSetupStatus {
-        stage: if action == "pair" { "preparing" } else { "applying" }.into(),
+        stage: if id.is_some() { "preparing" } else { "applying" }.into(),
+        phase: id.as_ref().map(|_| MeshSetupPhase::Preflight),
+        percent: None,
+        elapsed_secs: 0,
         peer_id: id.clone(),
         code: None,
         remote_user: None,
@@ -159,6 +207,7 @@ pub(super) async fn command(action: &str, id: Option<String>, user: Option<Strin
             return Err("请等待当前操作完成。".into());
         }
         *job = Setup {
+            started: Some(Instant::now()),
             channel: Some(tx),
             snapshot: snapshot.clone(),
         };
@@ -173,6 +222,9 @@ pub(super) async fn command(action: &str, id: Option<String>, user: Option<Strin
             Err(anyhow::anyhow!("Windows only"))
         };
         let mut job = JOB.lock();
+        job.update_elapsed();
+        job.started = None;
+        job.set_phase(None, None);
         job.snapshot.stage = if result.is_ok() { "done" } else { "error" }.into();
         job.snapshot.code = None;
         job.snapshot.error = result.err().map(|e| format!("{e:#}"));

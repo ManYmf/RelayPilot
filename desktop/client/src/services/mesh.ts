@@ -25,7 +25,13 @@ export const meshStatusKey = 'relaypilot-mesh-status'
 export const getMeshSnapshot = meshSnapshot
 export const getMeshSetup = () => meshSetup('status', null, null)
 
-export type SetupAction = 'pair' | 'start' | 'undo' | 'confirm' | 'cancel'
+export type SetupAction =
+  | 'pair'
+  | 'pairStandalone'
+  | 'start'
+  | 'undo'
+  | 'confirm'
+  | 'cancel'
 export const runMeshSetup = (
   action: SetupAction,
   peerId: string | null = null,

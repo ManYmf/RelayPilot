@@ -80,6 +80,9 @@ export interface TranslationResources {
             start: string
             undo: string
           }
+          downloading: string
+          downloadPercent: string
+          elapsed: string
           error: string
           guide: string
           invalidUser: string
@@ -87,12 +90,32 @@ export interface TranslationResources {
           managed: string
           managedHint: string
           manual: string
+          noPercent: string
           pair: string
           pairHint: string
+          percent: string
           permissions: string
+          phase: {
+            checking: string
+            client: string
+            elevation: string
+            keys: string
+            preflight: string
+            rollback: string
+            routes: string
+            server: string
+            standalone: string
+            verification: string
+          }
           pollError: string
           preparing: string
           remoteHint: string
+          reviewOptions: string
+          serverDetected: string
+          serverSourceMissing: string
+          sourceMissing: string
+          standalone: string
+          standaloneHint: string
           start: string
           startHint: string
           stopped: string
@@ -103,6 +126,7 @@ export interface TranslationResources {
           verify: string
           verifyHint: string
           waiting: string
+          windowsProgress: string
         }
         peers: string
         pick: string
@@ -127,6 +151,7 @@ export interface TranslationResources {
         sftp: string
         ssh: string
         sshServer: string
+        startingHint: string
         state: {
           login: string
           missing: string

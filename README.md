@@ -1,6 +1,6 @@
 # RelayPilot
 
-**[下载 RelayPilot 2.5.16 正式版 · Windows x64](https://github.com/ManYmf/RelayPilot/releases/download/v2.5.16/RelayPilot_2.5.16_x64-setup.exe)** · [发行说明与 SHA-256](https://github.com/ManYmf/RelayPilot/releases/tag/v2.5.16) · [使用说明](./desktop/使用说明.md)
+**[下载 RelayPilot 2.5.17 正式版 · Windows x64](https://github.com/ManYmf/RelayPilot/releases/download/v2.5.17/RelayPilot_2.5.17_x64-setup.exe)** · [发行说明与 SHA-256](https://github.com/ManYmf/RelayPilot/releases/tag/v2.5.17) · [使用说明](./desktop/使用说明.md)
 
 RelayPilot 支持 Clash/Mihomo 订阅和 WireGuard 配置，可按规则分流、自动切换故障或变慢的节点，并按网站查看直连和代理用量。在「规则」中可以分别排除香港、澳门节点。
 
@@ -9,6 +9,8 @@ RelayPilot 支持 Clash/Mihomo 订阅和 WireGuard 配置，可按规则分流�
 ## 双机 SSH
 
 在两台电脑的「虚拟内网」中安装 Tailscale，登录同一专用网络，分别选中对方并点击「配对 SSH」。核对两端的登录账户和 8 位码，确认后等待双方的公钥登录检查通过。无需手动运行脚本。安装或升级 RelayPilot 本身不会启用 SSH。
+
+2.5.17 会显示配对步骤和耗时。如果 Windows 找不到 OpenSSH 服务端安装文件，可以在配对选项中手动选择独立版服务端（预览）。默认仍使用 Windows 内置组件。
 
 [配对与撤销授权](./desktop/使用说明.md) · [可选的自建控制端与中继](./desktop/mesh-server/README.md)
 

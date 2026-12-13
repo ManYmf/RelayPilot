@@ -640,8 +640,23 @@ export type MeshDevice = {
   path: string
 }
 
+export type MeshSetupPhase =
+  | 'preflight'
+  | 'elevation'
+  | 'checking'
+  | 'client'
+  | 'server'
+  | 'standalone'
+  | 'keys'
+  | 'routes'
+  | 'verification'
+  | 'rollback'
+
 export type MeshSetupStatus = {
   stage: string
+  phase: MeshSetupPhase | null
+  percent: number | null
+  elapsedSecs: number
   peerId: string | null
   code: string | null
   remoteUser: string | null
