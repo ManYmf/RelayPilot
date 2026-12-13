@@ -1,0 +1,10 @@
+{
+  "tagOwners": {
+    "tag:relay-a": [],
+    "tag:relay-b": []
+  },
+  "grants": [
+    { "src": ["tag:relay-a"], "dst": ["tag:relay-b"], "ip": ["tcp:22"] },
+    { "src": ["tag:relay-b"], "dst": ["tag:relay-a"], "ip": ["tcp:22"] }
+  ]
+}

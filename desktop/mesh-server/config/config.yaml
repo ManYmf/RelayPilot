@@ -1,0 +1,57 @@
+# Compose supplies the public HTTPS URL and ACME hostname together.
+server_url: ""
+listen_addr: "0.0.0.0:443"
+metrics_listen_addr: ""
+grpc_listen_addr: "127.0.0.1:50443"
+grpc_allow_insecure: false
+unix_socket: /var/run/headscale/headscale.sock
+unix_socket_permission: "0700"
+disable_check_updates: true
+
+tls_letsencrypt_hostname: ""
+tls_letsencrypt_cache_dir: /var/lib/headscale/acme
+tls_letsencrypt_challenge_type: TLS-ALPN-01
+acme_url: https://acme-v02.api.letsencrypt.org/directory
+
+noise:
+  private_key_path: /var/lib/headscale/noise_private.key
+database:
+  type: sqlite
+  sqlite:
+    path: /var/lib/headscale/db.sqlite
+    write_ahead_log: true
+prefixes:
+  v4: 100.64.0.0/10
+  v6: fd7a:115c:a1e0::/48
+  allocation: sequential
+policy:
+  mode: file
+  path: /etc/headscale/policy.json
+
+derp:
+  server:
+    enabled: true
+    region_id: 999
+    region_code: relaypilot
+    region_name: RelayPilot
+    verify_clients: true
+    stun_listen_addr: "0.0.0.0:3478"
+    private_key_path: /var/lib/headscale/derp_private.key
+    automatically_add_embedded_derp_region: true
+  urls: []
+  paths: []
+  auto_update_enabled: false
+
+dns:
+  magic_dns: false
+  base_domain: ""
+  override_local_dns: false
+  nameservers:
+    global: []
+    split: {}
+  search_domains: []
+  extra_records: []
+logtail:
+  enabled: false
+taildrop:
+  enabled: false

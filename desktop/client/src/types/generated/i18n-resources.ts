@@ -33,6 +33,81 @@ export interface TranslationResources {
           uploadSpeed: string
         }
       }
+      mesh: {
+        action: {
+          autostart: string
+          connect: string
+          disconnect: string
+          install: string
+          login: string
+          manual: string
+        }
+        advanced: string
+        automatic: string
+        automaticHint: string
+        campus: string
+        checks: string
+        code: string
+        confirmAutostart: string
+        confirmDisconnect: string
+        confirmManual: string
+        copied: string
+        copy: string
+        direct: string
+        disconnected: string
+        empty: string
+        exclusions: string
+        exitNode: string
+        local: string
+        loginHelp: string
+        missing: string
+        offline: string
+        online: string
+        peers: string
+        pick: string
+        ping: string
+        prerequisite: string
+        relay: string
+        remote: string
+        remove: string
+        route: {
+          conflict: string
+          ok: string
+          unpaired: string
+        }
+        routes: string
+        server: string
+        serverState: {
+          missing: string
+          running: string
+          stopped: string
+        }
+        setup: string
+        sftp: string
+        ssh: string
+        sshServer: string
+        state: {
+          login: string
+          missing: string
+          offline: string
+          running: string
+          starting: string
+          stopped: string
+        }
+        trusted: string
+        trustHelp: string
+        tun: string
+        unavailable: string
+        unknown: string
+        username: string
+        usernameHint: string
+        verify: string
+        vpn: {
+          conflict: string
+          connected: string
+          inactive: string
+        }
+      }
       page: {
         title: string
       }
@@ -289,6 +364,7 @@ export interface TranslationResources {
             connections: string
             home: string
             logs: string
+            mesh: string
             profiles: string
             proxies: string
             rules: string

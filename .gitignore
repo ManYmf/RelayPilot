@@ -37,6 +37,16 @@
 !/desktop/examples/
 !/desktop/examples/*.yaml
 !/desktop/使用说明.md
+!/desktop/mesh-tools/
+!/desktop/mesh-tools/*.ps1
+!/desktop/mesh-tools/*.md
+!/desktop/mesh-server/
+!/desktop/mesh-server/README.md
+!/desktop/mesh-server/compose.yaml
+!/desktop/mesh-server/pair.py
+!/desktop/mesh-server/config/
+!/desktop/mesh-server/config/config.yaml
+!/desktop/mesh-server/config/policy.json
 !/desktop/client/
 !/desktop/client/**
 **/__pycache__/

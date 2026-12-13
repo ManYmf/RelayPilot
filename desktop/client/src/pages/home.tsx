@@ -2,6 +2,7 @@ import {
   DnsOutlined,
   HelpOutlineRounded,
   HistoryEduOutlined,
+  HubOutlined,
   RouterOutlined,
   SettingsOutlined,
   SpeedOutlined,
@@ -24,6 +25,7 @@ import {
 import { useLockFn } from 'ahooks'
 import { Suspense, lazy, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 
 import { BasePage } from '@/components/base'
 import { ClashModeCard } from '@/components/home/clash-mode-card'
@@ -31,9 +33,9 @@ import { CurrentProxyCard } from '@/components/home/current-proxy-card'
 import { EnhancedCard } from '@/components/home/enhanced-card'
 import { EnhancedTrafficStats } from '@/components/home/enhanced-traffic-stats'
 import { HomeProfileCard } from '@/components/home/home-profile-card'
-import { RelaySwitchHistory } from '@/components/home/relay-switch-history'
-import { RelayOverview } from '@/components/home/relay-overview'
 import { ProxyTunCard } from '@/components/home/proxy-tun-card'
+import { RelayOverview } from '@/components/home/relay-overview'
+import { RelaySwitchHistory } from '@/components/home/relay-switch-history'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useVerge } from '@/hooks/use-verge'
 import { entry_lightweight_mode } from '@/services/cmds'
@@ -234,6 +236,7 @@ const HomeSettingsDialog = ({
 
 const HomePage = () => {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const { verge } = useVerge()
   const { current, mutateProfiles } = useProfiles()
 
@@ -328,6 +331,13 @@ const HomePage = () => {
       contentStyle={{ padding: 2 }}
       header={
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
+          <Button
+            startIcon={<HubOutlined />}
+            size="small"
+            onClick={() => navigate('/mesh')}
+          >
+            {t('layout.components.navigation.tabs.mesh')}
+          </Button>
           <Tooltip title={t('home.page.tooltips.lightweightMode')} arrow>
             <IconButton
               onClick={async () =>

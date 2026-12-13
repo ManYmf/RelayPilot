@@ -994,6 +994,7 @@ pub async fn enhance(
     if exclude_hong_kong {
         hong_kong::apply(&mut config)?;
     }
+    crate::mesh::enhance(&mut config)?;
     let config = use_sort(config);
 
     let mut exists_keys_set = HashSet::new();

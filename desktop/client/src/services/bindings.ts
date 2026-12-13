@@ -11,6 +11,14 @@ export const commands = {
   getCampusStatus: () => __TAURI_INVOKE<CampusStatus>('get_campus_status'),
   setCampusEnabled: (enabled: boolean) =>
     __TAURI_INVOKE<CampusStatus>('set_campus_enabled', { enabled }),
+  meshSnapshot: () => __TAURI_INVOKE<MeshSnapshot>('mesh_snapshot'),
+  meshConfigure: (enabled: boolean, peerId: string | null, username: string) =>
+    __TAURI_INVOKE<null>('mesh_configure', { enabled, peerId, username }),
+  meshControl: (action: string, server: string | null) =>
+    __TAURI_INVOKE<null>('mesh_control', { action, server }),
+  meshLaunch: (kind: string, peerId: string) =>
+    __TAURI_INVOKE<null>('mesh_launch', { kind, peerId }),
+  meshPing: (peerId: string) => __TAURI_INVOKE<string>('mesh_ping', { peerId }),
   getRelaySiteUsage: (period: string, offset: number) =>
     __TAURI_INVOKE<SiteUsagePage>('get_relay_site_usage', { period, offset }),
   getRelayMonitorStatus: () =>
@@ -615,6 +623,33 @@ export type LocalBackupFile = {
   path: string
   last_modified: string
   content_length: number
+}
+
+export type MeshDevice = {
+  id: string
+  name: string
+  os: string
+  ips: string[]
+  online: boolean
+  path: string
+}
+
+export type MeshSnapshot = {
+  state: string
+  local: MeshDevice | null
+  peers: MeshDevice[]
+  exitNode: boolean
+  enabled: boolean
+  peerId: string | null
+  username: string
+  tun: boolean
+  campus: string
+  sshServer: string
+  diagnostics: string[]
+  route: string
+  ip: string | null
+  exclusions: string[]
+  updatedAt: number | null
 }
 
 export type NetworkInterfaceView = {

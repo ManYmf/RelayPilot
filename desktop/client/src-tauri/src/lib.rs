@@ -2,6 +2,7 @@
 #![recursion_limit = "512"]
 
 mod campus;
+mod mesh;
 mod cmd;
 pub mod config;
 mod constants;

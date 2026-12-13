@@ -19,6 +19,11 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v2.5.14 · 双机互联测试版
+
+- Windows 新增虚拟内网，可从可信设备启动 SSH、SFTP 或 VS Code 远程开发。
+- Windows 新增双机路由核验，可自动协调 TUN 排除地址并提示校园 VPN 冲突。
+
 ## v2.5.13
 
 - Windows 发布 RelayPilot 正式版，升级后沿用 Preview 的订阅、策略组、自动切换记录和网站用量。

@@ -1,0 +1,35 @@
+name: relaypilot-mesh
+services:
+  headscale:
+    image: ghcr.io/juanfont/headscale:0.29.8
+    command: serve
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    tmpfs:
+      - /var/run/headscale
+    ports:
+      - "443:443/tcp"
+      - "3478:3478/udp"
+    environment:
+      HEADSCALE_SERVER_URL: "https://${MESH_DOMAIN:?Set MESH_DOMAIN to a dedicated public DNS name}"
+      HEADSCALE_TLS_LETSENCRYPT_HOSTNAME: "${MESH_DOMAIN:?Set MESH_DOMAIN to a dedicated public DNS name}"
+    volumes:
+      - type: bind
+        source: ./config
+        target: /etc/headscale
+        read_only: true
+        bind:
+          create_host_path: false
+      - state:/var/lib/headscale
+    healthcheck:
+      test: ["CMD", "headscale", "health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+volumes:
+  state: {}

@@ -94,6 +94,8 @@ async fn resolve_setup() {
 
     AsyncHandler::spawn(crate::core::smart_group::monitor);
     #[cfg(windows)]
+    AsyncHandler::spawn(crate::mesh::monitor);
+    #[cfg(windows)]
     crate::cmd::site_usage::start();
     Handle::refresh_clash();
     refresh_tray_menu().await;

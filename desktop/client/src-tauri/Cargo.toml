@@ -1,6 +1,6 @@
 [package]
 name = "clash-verge"
-version = "2.5.13"
+version = "2.5.14"
 description = "RelayPilot desktop client"
 authors = ["zzzgydi", "Tunglies", "wonfen", "MystiPanda"]
 license = "GPL-3.0-only"

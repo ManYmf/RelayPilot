@@ -552,6 +552,11 @@ export async function checkMediaUnlockItem(name: string) {
 
 export const getCampusStatus = commands.getCampusStatus
 export const setCampusEnabled = commands.setCampusEnabled
+export const meshSnapshot = commands.meshSnapshot
+export const meshControl = commands.meshControl
+export const meshConfigure = commands.meshConfigure
+export const meshLaunch = commands.meshLaunch
+export const meshPing = commands.meshPing
 export const getRelaySiteUsage = commands.getRelaySiteUsage
 export const getRelayMonitorStatus = commands.getRelayMonitorStatus
 export const getRelaySwitchHistory = commands.getRelaySwitchHistory

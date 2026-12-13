@@ -6,6 +6,7 @@
         "proxies": "Proxies",
         "profiles": "Profiles",
         "connections": "Connections",
+        "mesh": "Private network",
         "rules": "Rules",
         "logs": "Logs",
         "unlock": "Test",
