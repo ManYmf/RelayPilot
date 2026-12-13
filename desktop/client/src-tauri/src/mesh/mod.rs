@@ -331,6 +331,31 @@ pub(crate) async fn monitor() {
     }
 }
 
+#[derive(Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CampusRoute {
+    Connected,
+    Conflict,
+    Inactive,
+    Unknown,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_campus_route() -> CampusRoute {
+    // No peer, Tailscale installation or off-campus network probes are needed here.
+    match routes::observe(None, None)
+        .await
+        .as_ref()
+        .map(|route| route.campus.as_str())
+    {
+        Some("connected") => CampusRoute::Connected,
+        Some("conflict") => CampusRoute::Conflict,
+        Some("inactive") => CampusRoute::Inactive,
+        _ => CampusRoute::Unknown,
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn mesh_snapshot() -> CmdResult<MeshSnapshot> {

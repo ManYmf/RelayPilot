@@ -19,6 +19,11 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## Windows · 未发布
+
+- 新增「南大 VPN」页面，可打开免安装网页版、前往官方下载 aTrust、复制接入地址和查看连接状态。
+- 新增「工具下载」，可从南大 VPN 和虚拟内网页打开相关工具的官方安装入口。
+
 ## v2.5.17 · Windows 正式版
 
 - 新增 SSH 配对步骤和耗时显示，Windows 提供安装进度时同步显示百分比。

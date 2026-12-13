@@ -4,6 +4,44 @@
 export interface TranslationResources {
   translation: {
     connections: {
+      campus: {
+        access: string
+        address: string
+        auto: string
+        client: string
+        copied: string
+        copy: string
+        customPath: string
+        download: string
+        guide: string
+        hint: {
+          campus: string
+          checking: string
+          conflict: string
+          connected: string
+          inactive: string
+          missing: string
+          portal: string
+          unknown: string
+        }
+        launch: string
+        manage: string
+        opened: string
+        opening: string
+        state: {
+          campus: string
+          checking: string
+          conflict: string
+          connected: string
+          inactive: string
+          missing: string
+          portal: string
+          unknown: string
+        }
+        web: string
+        webHint: string
+        webLogin: string
+      }
       components: {
         actions: {
           active: string
@@ -175,6 +213,22 @@ export interface TranslationResources {
         }
       }
       page: {
+        title: string
+      }
+      tools: {
+        action: {
+          campus: string
+          code: string
+          extension: string
+          ssh: string
+          tailscale: string
+        }
+        campus: string
+        code: string
+        extension: string
+        hint: string
+        ssh: string
+        tailscale: string
         title: string
       }
       usage: {
@@ -427,6 +481,7 @@ export interface TranslationResources {
             unlock: string
           }
           tabs: {
+            campus: string
             connections: string
             home: string
             logs: string

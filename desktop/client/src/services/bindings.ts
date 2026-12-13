@@ -9,8 +9,10 @@ export const commands = {
   getAppUptime: () => __TAURI_INVOKE<number>('get_app_uptime'),
   exportDiagnosticInfo: () => __TAURI_INVOKE<null>('export_diagnostic_info'),
   getCampusStatus: () => __TAURI_INVOKE<CampusStatus>('get_campus_status'),
+  openCampusClient: () => __TAURI_INVOKE<CampusStatus>('open_campus_client'),
   setCampusEnabled: (enabled: boolean) =>
     __TAURI_INVOKE<CampusStatus>('set_campus_enabled', { enabled }),
+  getCampusRoute: () => __TAURI_INVOKE<CampusRoute>('get_campus_route'),
   meshSnapshot: () => __TAURI_INVOKE<MeshSnapshot>('mesh_snapshot'),
   meshConfigure: (enabled: boolean, peerId: string | null, username: string) =>
     __TAURI_INVOKE<null>('mesh_configure', { enabled, peerId, username }),
@@ -271,6 +273,8 @@ export type AutoProxy = {
   url: string
 }
 
+export type CampusRoute = 'connected' | 'conflict' | 'inactive' | 'unknown'
+
 export type CampusStage =
   | 'disabled'
   | 'checking'
@@ -283,6 +287,7 @@ export type CampusStage =
 
 export type CampusStatus = {
   enabled: boolean
+  installed: boolean
   stage: CampusStage
 }
 

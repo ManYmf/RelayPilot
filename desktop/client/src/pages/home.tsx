@@ -4,6 +4,7 @@ import {
   HistoryEduOutlined,
   HubOutlined,
   RouterOutlined,
+  SchoolOutlined,
   SettingsOutlined,
   SpeedOutlined,
 } from '@mui/icons-material'
@@ -331,6 +332,13 @@ const HomePage = () => {
       contentStyle={{ padding: 2 }}
       header={
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
+          <Button
+            startIcon={<SchoolOutlined />}
+            size="small"
+            onClick={() => navigate('/campus')}
+          >
+            {t('layout.components.navigation.tabs.campus')}
+          </Button>
           <Button
             startIcon={<HubOutlined />}
             size="small"

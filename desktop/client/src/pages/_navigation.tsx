@@ -4,10 +4,11 @@ import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined'
 import HubOutlinedIcon from '@mui/icons-material/HubOutlined'
 import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined'
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined'
+import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined'
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined'
 import SubjectOutlinedIcon from '@mui/icons-material/SubjectOutlined'
 import WifiOutlinedIcon from '@mui/icons-material/WifiOutlined'
-import { type ComponentType, type ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 
 import ConnectionsSvg from '@/assets/image/itemicon/connections.svg?react'
 import HomeSvg from '@/assets/image/itemicon/home.svg?react'
@@ -19,6 +20,7 @@ import SettingsSvg from '@/assets/image/itemicon/settings.svg?react'
 import UnlockSvg from '@/assets/image/itemicon/unlock.svg?react'
 
 import { navigationItems } from './_navigation-meta'
+import CampusPage from './campus'
 import ConnectionsPage from './connections'
 import HomePage from './home'
 import LogsPage from './logs'
@@ -64,6 +66,14 @@ export const navItems: NavigationItem[] = [
       <HubOutlinedIcon key="svg" color="primary" />,
     ],
     Component: MeshPage,
+  },
+  {
+    ...navigationItems.campus,
+    icon: [
+      <SchoolOutlinedIcon key="mui" />,
+      <SchoolOutlinedIcon key="svg" color="primary" />,
+    ],
+    Component: CampusPage,
   },
   {
     ...navigationItems.rules,

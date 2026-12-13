@@ -1,4 +1,58 @@
 {
+  "campus": {
+    "client": "南京大学 · aTrust",
+    "state": {
+      "checking": "正在检测客户端和路由",
+      "missing": "未检测到 aTrust",
+      "inactive": "客户端已安装，尚未连接",
+      "connected": "校园 VPN 已连接",
+      "conflict": "校园 VPN 路由冲突",
+      "campus": "已在校园网",
+      "unknown": "暂时无法确认连接状态",
+      "portal": "使用官方客户端"
+    },
+    "hint": {
+      "checking": "检测只读取本机安装位置和路由。",
+      "missing": "访问校内服务器或图书馆数据库时，前往南大官网选择「下载 Windows 客户端」。安装后回到这里即可打开。",
+      "inactive": "在 aTrust 中选择「前往浏览器登录」，按提示完成统一身份认证。首次使用如需填写接入地址，可复制下方网址。",
+      "connected": "已检测到校园路由通过 aTrust。如需断开，请在 aTrust 中退出客户端。",
+      "conflict": "aTrust 网卡已启动，但校园路由未经过它。请在 aTrust 中使用「诊断修复」，再回来刷新。",
+      "campus": "当前可直接使用校园网。请在校外网络下载和登录 VPN。",
+      "unknown": "请在 aTrust 中查看登录状态，稍后刷新。未识别到自定义安装目录时，可从开始菜单打开客户端。",
+      "portal": "请在南大官网选择适合本机的客户端，安装后使用学校统一身份认证登录。"
+    },
+    "launch": "打开 aTrust",
+    "opening": "正在验签并打开…",
+    "opened": "已请求打开 aTrust，请在客户端查看登录状态。",
+    "download": "前往官方下载页",
+    "address": "接入地址",
+    "copy": "复制地址",
+    "copied": "已复制南大 VPN 接入地址",
+    "web": "网页版 VPN · 免安装",
+    "webHint": "仅访问部分校内网页时，进入南大门户后点「登录」。SSH 等非网页服务请使用 aTrust。",
+    "webLogin": "打开网页版",
+    "access": "请在校外网络使用。账号和验证码只在学校认证页面或 aTrust 内填写。",
+    "guide": "南大使用指南",
+    "manage": "安装与连接",
+    "auto": "连续两次确认处于同一校外网络后自动打开客户端。关闭此开关不会断开 VPN。",
+    "customPath": "检测到 aTrust 网卡，但未找到标准安装目录。可从 Windows 开始菜单打开客户端。"
+  },
+  "tools": {
+    "title": "工具下载",
+    "hint": "按需选择，点击后在浏览器打开官方网站。只用南大 VPN 时，无需安装双机互联工具。",
+    "campus": "南大 VPN 客户端。在校外打开门户，选择下载 Windows 客户端。",
+    "tailscale": "双机互联。在「虚拟内网」中可直接安装，也可从官网下载。",
+    "ssh": "配对 SSH 时按需安装。若 Windows 缺少组件，可查看微软安装指南。",
+    "code": "可选的远程开发编辑器。",
+    "extension": "用 VS Code 连接远程电脑时需要此扩展。",
+    "action": {
+      "campus": "南大门户",
+      "tailscale": "下载 Tailscale",
+      "ssh": "微软安装指南",
+      "code": "下载 VS Code",
+      "extension": "获取扩展"
+    }
+  },
   "mesh": {
     "state": {
       "missing": "尚未安装 Tailscale",

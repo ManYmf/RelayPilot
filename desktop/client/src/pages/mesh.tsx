@@ -32,6 +32,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BasePage, Switch } from '@/components/base'
+import { NetworkDownloads } from '@/components/shared/network-downloads'
 import type { MeshDevice, MeshSnapshot } from '@/services/bindings'
 import {
   type MeshAction,
@@ -757,14 +758,17 @@ export default function MeshPage() {
       title={t('layout.components.navigation.tabs.mesh')}
       contentStyle={{ padding: 16 }}
       header={
-        <Button
-          size="small"
-          startIcon={<RefreshRounded />}
-          disabled={isFetching}
-          onClick={() => void refetch()}
-        >
-          {t('shared.actions.refresh')}
-        </Button>
+        <Box sx={row}>
+          <NetworkDownloads />
+          <Button
+            size="small"
+            startIcon={<RefreshRounded />}
+            disabled={isFetching}
+            onClick={() => void refetch()}
+          >
+            {t('shared.actions.refresh')}
+          </Button>
+        </Box>
       }
     >
       <Stack spacing={1.75} sx={{ overflowWrap: 'anywhere' }}>

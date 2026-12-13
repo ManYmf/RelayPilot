@@ -7,6 +7,7 @@
         "profiles": "Profiles",
         "connections": "Connections",
         "mesh": "Private network",
+        "campus": "NJU VPN",
         "rules": "Rules",
         "logs": "Logs",
         "unlock": "Test",

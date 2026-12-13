@@ -13,6 +13,10 @@ export const navigationItems = {
     path: '/connections',
   },
   mesh: { label: 'layout.components.navigation.tabs.mesh', path: '/mesh' },
+  campus: {
+    label: 'layout.components.navigation.tabs.campus',
+    path: '/campus',
+  },
   rules: { label: 'layout.components.navigation.tabs.rules', path: '/rules' },
   logs: { label: 'layout.components.navigation.tabs.logs', path: '/logs' },
   unlock: {

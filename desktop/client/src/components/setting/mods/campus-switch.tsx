@@ -1,5 +1,7 @@
+import { Button } from '@mui/material'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 
 import { Switch } from '@/components/base'
 import {
@@ -11,8 +13,9 @@ import { useQuery } from '@/services/query-client'
 
 import { SettingItem } from './setting-comp'
 
-export function CampusSwitch() {
+export function CampusSwitch({ showLink = true }: { showLink?: boolean }) {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const [saving, setSaving] = useState(false)
   const { data, error } = useQuery({
     queryKey: campusStatusKey,
@@ -23,7 +26,19 @@ export function CampusSwitch() {
   const label = t('settings.campus.label')
   const status = error ? 'unavailable' : (data?.stage ?? 'loading')
   return (
-    <SettingItem label={label} secondary={t(`settings.campus.${status}`)}>
+    <SettingItem
+      label={label}
+      secondary={
+        !showLink && data?.enabled && !error && status !== 'missingClient'
+          ? t('connections.campus.auto')
+          : t(`settings.campus.${status}`)
+      }
+    >
+      {showLink && (
+        <Button size="small" onClick={() => navigate('/campus')} sx={{ mr: 1 }}>
+          {t('connections.campus.manage')}
+        </Button>
+      )}
       <Switch
         edge="end"
         checked={data?.enabled ?? false}
