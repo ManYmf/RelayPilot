@@ -38,6 +38,10 @@ impl SilentUpdater {
 struct UpdateCacheMeta {
     version: String,
     downloaded_at: String,
+    #[cfg(windows)]
+    manifest: serde_json::Value,
+    #[cfg(windows)]
+    manual: bool,
 }
 
 impl SilentUpdater {
@@ -45,7 +49,8 @@ impl SilentUpdater {
         Ok(dirs::app_home_dir()?.join("update_cache"))
     }
 
-    fn write_cache(bytes: &[u8], version: &str) -> Result<()> {
+    fn write_cache(bytes: &[u8], update: &Update, _manual: bool) -> Result<()> {
+        let version = &update.version;
         let cache_dir = Self::cache_dir()?;
         std::fs::create_dir_all(&cache_dir)
             .with_context(|| format!("failed to create update cache directory {}", cache_dir.display()))?;
@@ -57,6 +62,10 @@ impl SilentUpdater {
         let meta = UpdateCacheMeta {
             version: version.to_string(),
             downloaded_at: Utc::now().to_rfc3339(),
+            #[cfg(windows)]
+            manifest: update.raw_json.clone(),
+            #[cfg(windows)]
+            manual: _manual,
         };
         let meta_path = cache_dir.join("pending_update.json");
         std::fs::write(&meta_path, serde_json::to_string_pretty(&meta)?)
@@ -100,12 +109,11 @@ impl SilentUpdater {
         }
     }
 
-    /// Returns the cached installer for `update`, deleting a cache that does not match it.
-    fn verified_cache(app_handle: &tauri::AppHandle, update: &Update) -> Option<Vec<u8>> {
+    fn verified_cache(update: &Update) -> Option<Vec<u8>> {
         let meta = Self::read_cache_meta().ok()?;
         let bytes = if meta.version == update.version {
             Self::read_cache_bytes().and_then(|bytes| {
-                verify_signature(app_handle, &bytes, &update.signature, &update.version)?;
+                update.verify(&bytes)?;
                 Ok(bytes)
             })
         } else {
@@ -114,59 +122,14 @@ impl SilentUpdater {
         match bytes {
             Ok(bytes) => Some(bytes),
             Err(e) => {
-                logging!(
-                    info,
-                    Type::System,
-                    "Update cache v{} is unusable: {e:#}, cleaning up",
-                    meta.version
-                );
-                Self::delete_cache();
+                logging!(info, Type::System, "Update cache v{} is unusable: {e:#}", meta.version);
                 None
             }
         }
     }
 }
 
-/// The cache directory is user-writable and feeds an elevated installer, so it is re-verified
-/// with the same rules `Update::download` applies.
-fn verify_signature(app_handle: &tauri::AppHandle, bytes: &[u8], signature: &str, version: &str) -> Result<()> {
-    use base64::Engine as _;
-
-    let decode = |value: &str| -> Result<String> {
-        Ok(String::from_utf8(
-            base64::engine::general_purpose::STANDARD.decode(value)?,
-        )?)
-    };
-    let config: tauri_plugin_updater::Config = serde_json::from_value(
-        app_handle
-            .config()
-            .plugins
-            .0
-            .get("updater")
-            .cloned()
-            .context("updater is not configured")?,
-    )?;
-
-    let public_key = minisign_verify::PublicKey::decode(&decode(&config.pubkey)?)?;
-    let signature = minisign_verify::Signature::decode(&decode(signature)?)?;
-    public_key
-        .verify(bytes, &signature, true)
-        .context("signature mismatch")?;
-
-    match signature
-        .trusted_comment()
-        .split('\t')
-        .find_map(|field| field.strip_prefix("version:"))
-    {
-        Some(signed) => anyhow::ensure!(
-            signed.trim_start_matches('v') == version,
-            "signed for v{signed}, not v{version}"
-        ),
-        None => anyhow::ensure!(!config.require_signed_version, "signature carries no version"),
-    }
-    Ok(())
-}
-
+#[cfg(not(windows))]
 pub fn is_build_to_stable(current: &str, remote: &str) -> bool {
     let Some((base, build)) = current.trim_start_matches('v').split_once('+') else {
         return false;
@@ -175,6 +138,7 @@ pub fn is_build_to_stable(current: &str, remote: &str) -> bool {
 }
 
 /// Compares numeric version components after stripping version suffixes.
+#[cfg(not(windows))]
 fn version_lte(a: &str, b: &str) -> bool {
     let parse = |v: &str| -> Vec<u64> {
         v.trim_start_matches('v')
@@ -203,16 +167,6 @@ fn version_lte(a: &str, b: &str) -> bool {
     true // equal
 }
 
-/// Maps UI language to one of the three NSIS translations, defaulting to English.
-#[cfg(target_os = "windows")]
-fn nsis_language_id(app_language: &str) -> &'static str {
-    match app_language {
-        "zh" | "zhtw" => "2052", // SimpChinese
-        "ru" => "1049",          // Russian
-        _ => "1033",             // English
-    }
-}
-
 /// Same wire shape as the updater plugin's JS `DownloadEvent`.
 #[derive(Clone, Serialize, specta::Type)]
 #[serde(tag = "event", content = "data")]
@@ -228,12 +182,14 @@ pub enum DownloadEvent {
     Finished,
 }
 
+#[cfg(not(windows))]
 const MIRRORS: [&str; 2] = ["https://update.hwdns.net/", "https://gh-proxy.org/"];
 /// A source delivering less than this per window is dropped for the next one.
 const MIN_PROGRESS: u64 = 1024 * 1024;
 const PROGRESS_WINDOW: Duration = Duration::from_secs(30);
 
 /// The manifest's URL, then the other mirror, then GitHub itself.
+#[cfg(not(windows))]
 fn download_sources(url: &tauri::Url) -> Vec<tauri::Url> {
     let origin = MIRRORS
         .iter()
@@ -256,6 +212,9 @@ fn download_sources(url: &tauri::Url) -> Vec<tauri::Url> {
 /// Tries every source with a throughput floor, then again stopping only on a stall, so a link
 /// that is slow everywhere still finishes.
 async fn download(update: &Update, on_event: impl Fn(DownloadEvent) + Sync) -> Result<Vec<u8>> {
+    #[cfg(windows)]
+    let sources = [update.download_url.clone()];
+    #[cfg(not(windows))]
     let sources = download_sources(&update.download_url);
     let mut last_error = None;
     for floor in [MIN_PROGRESS, 1] {
@@ -310,24 +269,68 @@ async fn download_from(
     }
 }
 
+#[cfg(windows)]
+fn validate_release(version: &str, url: &str) -> Result<()> {
+    let expected =
+        format!("https://github.com/ManYmf/RelayPilot/releases/download/v{version}/RelayPilot_{version}_x64-setup.exe");
+    anyhow::ensure!(url == expected, "unexpected RelayPilot release URL");
+    Ok(())
+}
+
 impl SilentUpdater {
-    /// Checks the server; Windows receives `/LANG` to suppress the NSIS language dialog,
-    /// see `packages/windows/installer.nsi`.
+    async fn auto_enabled() -> bool {
+        let verge = Config::verge().await.latest_arc();
+        #[cfg(windows)]
+        return verge.relay_auto_update.unwrap_or(true);
+        #[cfg(not(windows))]
+        return verge.auto_check_update.unwrap_or(true);
+    }
+
     async fn check(app_handle: &tauri::AppHandle) -> Result<Option<Update>> {
-        let updater_builder = app_handle.updater_builder();
-        #[cfg(target_os = "windows")]
-        let updater_builder = {
-            let verge_lang = Config::verge().await.latest_arc().language.clone();
-            let lang_id = nsis_language_id(&clash_verge_i18n::current_language(verge_lang.as_deref()));
-            updater_builder.installer_arg(format!("/LANG={lang_id}"))
-        };
-        Ok(updater_builder.build()?.check().await?)
+        let updater = app_handle.updater()?;
+        let result = tokio::time::timeout(Duration::from_secs(20), updater.check()).await??;
+        #[cfg(windows)]
+        if let Some(update) = &result {
+            validate_release(&update.version, update.download_url.as_str())?;
+        }
+        Ok(result)
     }
 
     async fn install(update: Update, bytes: Vec<u8>) -> Result<()> {
         Ok(tokio::task::spawn_blocking(move || update.install(&bytes)).await??)
     }
 
+    // The Windows plugin exits immediately after launching NSIS. Run before the core
+    // and tray start, without depending on GitHub or an already running proxy.
+    #[cfg(windows)]
+    pub async fn apply_pending(&self, app_handle: &tauri::AppHandle) -> Result<()> {
+        if !Self::cache_dir()?.exists() {
+            return Ok(());
+        }
+        let auto = Self::auto_enabled().await;
+        let pending = (|| -> Result<_> {
+            let meta = Self::read_cache_meta()?;
+            if !auto && !meta.manual {
+                return Ok(None);
+            }
+            let Some(update) = app_handle.updater()?.restore_update(meta.manifest)? else {
+                return Ok(None);
+            };
+            validate_release(&update.version, update.download_url.as_str())?;
+            let bytes = Self::read_cache_bytes()?;
+            update.verify(&bytes)?;
+            Ok(Some((update, bytes)))
+        })();
+        // Consume once, including stale or invalid data and an eventual UAC cancellation.
+        Self::delete_cache();
+        if let Some((update, bytes)) = pending? {
+            logging!(info, Type::System, "Installing verified RelayPilot v{}", update.version);
+            Self::install(update, bytes).await?;
+        }
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
     /// Installs a newer cached update before normal startup, if the user confirms.
     pub async fn try_install_on_startup(&self, app_handle: &tauri::AppHandle) -> bool {
         if !Config::verge().await.latest_arc().auto_check_update.unwrap_or(true) {
@@ -391,7 +394,7 @@ impl SilentUpdater {
             }
         };
 
-        let Some(bytes) = Self::verified_cache(app_handle, &update) else {
+        let Some(bytes) = Self::verified_cache(&update) else {
             return false;
         };
 
@@ -445,9 +448,21 @@ impl SilentUpdater {
             return Ok(false);
         };
 
-        logging!(info, Type::System, "Installing update v{version}...");
-        Self::install(update, bytes).await?;
-        Self::delete_cache();
+        #[cfg(windows)]
+        {
+            // The dialog requests a normal restart after this command succeeds.
+            let _config_write = Config::lock_config_write().await;
+            if let Some(background) = self.background_cancel.lock().take() {
+                background.cancel();
+            }
+            Self::write_cache(&bytes, &update, true)?;
+            self.update_ready.store(true, Ordering::Release);
+        }
+        #[cfg(not(windows))]
+        {
+            Self::install(update, bytes).await?;
+            Self::delete_cache();
+        }
         Ok(true)
     }
 
@@ -460,7 +475,7 @@ impl SilentUpdater {
             .await?
             .filter(|update| update.version == version)
             .with_context(|| format!("v{version} is no longer offered"))?;
-        let bytes = match Self::verified_cache(app_handle, &update) {
+        let bytes = match Self::verified_cache(&update) {
             Some(bytes) => bytes,
             None => download(&update, on_event).await?,
         };
@@ -486,6 +501,7 @@ impl SilentUpdater {
 }
 
 impl SilentUpdater {
+    #[cfg(not(windows))]
     async fn ask_user_to_install(app_handle: &tauri::AppHandle, version: &str) -> bool {
         use tauri_plugin_dialog::{DialogExt as _, MessageDialogButtons, MessageDialogKind};
 
@@ -512,6 +528,7 @@ impl SilentUpdater {
 
 impl SilentUpdater {
     /// Uses injected HTML so the splash has no bundled-file dependency.
+    #[cfg(not(windows))]
     fn show_update_splash(app_handle: &tauri::AppHandle, version: &str) {
         use tauri::{WebviewUrl, WebviewWindowBuilder};
 
@@ -583,6 +600,7 @@ impl SilentUpdater {
         logging!(info, Type::System, "Update splash window shown");
     }
 
+    #[cfg(not(windows))]
     fn close_update_splash(app_handle: &tauri::AppHandle) {
         use tauri::Manager as _;
         if let Some(window) = app_handle.get_webview_window("update-splash") {
@@ -597,9 +615,9 @@ impl SilentUpdater {
         // Registered before reading the switch, so `discard_pending` either cancels it or ran first.
         let cancel = CancellationToken::new();
         *self.background_cancel.lock() = Some(cancel.clone());
-        let auto_check = Config::verge().await.latest_arc().auto_check_update.unwrap_or(true);
+        let auto_check = Self::auto_enabled().await;
         if !auto_check {
-            logging!(debug, Type::System, "Silent update skipped: auto_check_update is false");
+            logging!(debug, Type::System, "Silent update is disabled");
             return Ok(());
         }
 
@@ -610,8 +628,7 @@ impl SilentUpdater {
 
         logging!(info, Type::System, "Silent updater: checking for updates...");
 
-        let updater = app_handle.updater()?;
-        let update = match updater.check().await {
+        let update = match Self::check(app_handle).await {
             Ok(Some(update)) => update,
             Ok(None) => {
                 logging!(info, Type::System, "Silent updater: no update available");
@@ -619,7 +636,7 @@ impl SilentUpdater {
             }
             Err(e) => {
                 logging!(warn, Type::System, "Silent updater: check failed: {e}");
-                return Err(e.into());
+                return Err(e);
             }
         };
 
@@ -641,35 +658,17 @@ impl SilentUpdater {
             return Ok(());
         }
 
-        if Self::verified_cache(app_handle, &update).is_some() {
-            logging!(info, Type::System, "Silent updater: v{version} already cached");
-        } else {
-            logging!(info, Type::System, "Silent updater: downloading v{version}...");
-            let downloaded = tokio::select! {
-                bytes = download(&update, |_| {}) => Some(bytes),
-                () = cancel.cancelled() => None,
-            };
-            let Some(bytes) = downloaded else {
-                logging!(info, Type::System, "Silent updater: download cancelled");
-                return Ok(());
-            };
-            let bytes = bytes?;
-            logging!(info, Type::System, "Silent updater: download complete");
-            Self::write_cache(&bytes, &version)?;
-        }
+        let bytes = tokio::select! {
+            bytes = download(&update, |_| {}) => bytes?,
+            () = cancel.cancelled() => return Ok(()),
+        };
 
-        // Serialized with `discard_pending` in the verge patch, which holds the same lock.
+        // Serialize publication with disabling auto-update and explicit installs.
         let _config_write = Config::lock_config_write().await;
-        if cancel.is_cancelled() || !Config::verge().await.latest_arc().auto_check_update.unwrap_or(true) {
-            logging!(
-                info,
-                Type::System,
-                "Silent updater: auto check was disabled, discarding v{version}"
-            );
-            Self::delete_cache();
+        if cancel.is_cancelled() || !Self::auto_enabled().await {
             return Ok(());
         }
-
+        Self::write_cache(&bytes, &update, false)?;
         self.update_ready.store(true, Ordering::Release);
 
         logging!(
@@ -693,5 +692,35 @@ impl SilentUpdater {
 
             tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
         }
+    }
+}
+
+#[cfg(all(windows, test))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_matching_windows_release_can_be_downloaded() -> Result<()> {
+        let version = env!("CARGO_PKG_VERSION");
+        let config: serde_json::Value = serde_json::from_str(include_str!("../../tauri.windows.conf.json"))?;
+        let channel: tauri_plugin_updater::Config = serde_json::from_value(config["plugins"]["updater"].clone())?;
+        assert!(channel.require_signed_version && !channel.allow_downgrades);
+        assert_eq!(channel.endpoints.len(), 1);
+        assert_eq!(
+            channel.endpoints[0].as_str(),
+            "https://github.com/ManYmf/RelayPilot/releases/latest/download/latest.json"
+        );
+        let asset = format!(
+            "https://github.com/ManYmf/RelayPilot/releases/download/v{version}/RelayPilot_{version}_x64-setup.exe"
+        );
+        validate_release(version, &asset)?;
+        for wrong in [
+            asset.replace("https:", "http:"),
+            asset.replace("ManYmf", "other"),
+            asset.replace(version, "0.0.1"),
+        ] {
+            assert!(validate_release(version, &wrong).is_err());
+        }
+        Ok(())
     }
 }

@@ -163,7 +163,11 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
     transaction.commit();
     match patch {
         Patch::Verge { patch, .. } => {
-            if patch.auto_check_update == Some(false) {
+            #[cfg(windows)]
+            let disabled = patch.relay_auto_update == Some(false);
+            #[cfg(not(windows))]
+            let disabled = patch.auto_check_update == Some(false);
+            if disabled {
                 SilentUpdater::global().discard_pending();
             }
             if effects.contains(&Effect::ClashConfig) {

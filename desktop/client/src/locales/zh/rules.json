@@ -9,6 +9,7 @@
       }
     },
     "excludeHongKong": "排除香港节点",
+    "excludeMacau": "排除澳门节点",
     "title": "规则"
   },
   "feedback": {

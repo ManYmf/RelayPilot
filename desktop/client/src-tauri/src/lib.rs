@@ -52,8 +52,15 @@ mod app_init {
             .plugin(
                 tauri_plugin_updater::Builder::new()
                     .default_version_comparator(|current, release| {
-                        release.version > current
-                            || core::updater::is_build_to_stable(&current.to_string(), &release.version.to_string())
+                        #[cfg(windows)]
+                        {
+                            release.version.pre.is_empty() && release.version.build.is_empty() && release.version > current
+                        }
+                        #[cfg(not(windows))]
+                        {
+                            release.version > current
+                                || core::updater::is_build_to_stable(&current.to_string(), &release.version.to_string())
+                        }
                     })
                     .build(),
             )

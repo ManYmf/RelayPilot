@@ -1,15 +1,13 @@
 import { fetchCacheData, setCacheData, useQuery } from '@/services/query-client'
 import { checkUpdateSafe } from '@/services/update'
 
-import { useVerge } from './use-verge'
-
 const LAST_CHECK_KEY = 'last_check_update'
 
 export const readLastCheckTime = (): number | null => {
   const stored = localStorage.getItem(LAST_CHECK_KEY)
   if (!stored) return null
   const ts = parseInt(stored, 10)
-  return isNaN(ts) ? null : ts
+  return Number.isNaN(ts) ? null : ts
 }
 
 export const updateLastCheckTime = (timestamp?: number): number => {
@@ -19,14 +17,9 @@ export const updateLastCheckTime = (timestamp?: number): number => {
   return now
 }
 
-export const useUpdate = (enabled: boolean = true) => {
-  const { verge } = useVerge()
-  const { auto_check_update } = verge || {}
-
-  const shouldCheck = enabled && auto_check_update !== false
-
+export const useUpdate = () => {
   const fetchUpdate = async () => {
-    const result = await checkUpdateSafe()
+    const result = await checkUpdateSafe({ timeout: 20_000 })
     updateLastCheckTime()
     return result
   }
@@ -34,11 +27,10 @@ export const useUpdate = (enabled: boolean = true) => {
   const { data: updateInfo, isFetching: isValidating } = useQuery({
     queryKey: ['checkUpdate'],
     queryFn: fetchUpdate,
-    enabled: shouldCheck,
-    retry: 2,
-    staleTime: 60 * 60 * 1000,
-    refetchInterval: 24 * 60 * 60 * 1000,
-    refetchIntervalInBackground: false,
+    // Rust owns scheduled checks. The dialog subscribes to manual results even when auto-update is off.
+    revalidateOnMount: false,
+    refetchOnReconnect: false,
+    retry: false,
     refetchOnWindowFocus: false,
   })
 

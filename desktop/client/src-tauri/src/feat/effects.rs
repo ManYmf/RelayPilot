@@ -91,12 +91,14 @@ verge_registry! {
     home_cards => NoEffect;
     auto_close_connection => NoEffect;
     auto_check_update => NoEffect;
+    relay_auto_update => NoEffect;
     default_latency_test => NoEffect;
     default_latency_timeout => NoEffect;
     enable_auto_delay_detection => NoEffect;
     auto_delay_detection_interval_minutes => NoEffect;
     enable_builtin_enhanced => NoEffect;
     relay_exclude_hong_kong => [ClashConfig];
+    relay_exclude_macau => [ClashConfig];
     proxy_layout_column => NoEffect;
     test_list => NoEffect;
     auto_log_clean => NoEffect;
@@ -171,13 +173,35 @@ mod tests {
     }
 
     #[test]
-    fn hong_kong_rule_reloads_on_enable_and_disable() -> anyhow::Result<()> {
-        let mut saved = IVerge::default();
-        for enabled in [true, false] {
-            let patch: IVerge = serde_yaml_ng::from_str(&format!("relay_exclude_hong_kong: {enabled}"))?;
-            assert_eq!(verge_effects(&patch), [Effect::ClashConfig].into_iter().collect());
+    fn relay_updates_are_independent_from_the_disabled_legacy_channel() -> anyhow::Result<()> {
+        let mut saved: IVerge = serde_yaml_ng::from_str("auto_check_update: false")?;
+        assert!(saved.relay_auto_update.unwrap_or(true));
+        for enabled in [false, true] {
+            let patch = verge_patch(|v| v.relay_auto_update = Some(enabled));
+            assert_eq!(verge_effects(&patch), Effects::new());
             saved.patch_config(&patch);
-            assert_eq!(serde_yaml_ng::to_value(&saved)?["relay_exclude_hong_kong"].as_bool(), Some(enabled));
+            saved = serde_yaml_ng::from_str(&serde_yaml_ng::to_string(&saved)?)?;
+            assert_eq!(saved.relay_auto_update, Some(enabled));
+            assert_eq!(saved.auto_check_update, Some(false));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn region_rules_reload_independently_on_enable_and_disable() -> anyhow::Result<()> {
+        for (field, other) in [
+            ("relay_exclude_hong_kong", "relay_exclude_macau"),
+            ("relay_exclude_macau", "relay_exclude_hong_kong"),
+        ] {
+            let mut saved: IVerge = serde_yaml_ng::from_str(&format!("{other}: true"))?;
+            for enabled in [true, false] {
+                let patch: IVerge = serde_yaml_ng::from_str(&format!("{field}: {enabled}"))?;
+                assert_eq!(verge_effects(&patch), [Effect::ClashConfig].into_iter().collect());
+                saved.patch_config(&patch);
+                let saved = serde_yaml_ng::to_value(&saved)?;
+                assert_eq!(saved[field].as_bool(), Some(enabled));
+                assert_eq!(saved[other].as_bool(), Some(true));
+            }
         }
         Ok(())
     }

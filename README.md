@@ -1,12 +1,16 @@
 # RelayPilot
 
-**双机 SSH 测试版**　[下载 Windows x64 安装包](https://github.com/ManYmf/RelayPilot/releases/tag/v2.5.15-mesh.2) · [界面配对说明](./desktop/使用说明.md) · [可选的自建控制端与中继](./desktop/mesh-server/README.md)
+**[下载 RelayPilot 2.5.16 正式版 · Windows x64](https://github.com/ManYmf/RelayPilot/releases/download/v2.5.16/RelayPilot_2.5.16_x64-setup.exe)** · [发行说明与 SHA-256](https://github.com/ManYmf/RelayPilot/releases/tag/v2.5.16) · [使用说明](./desktop/使用说明.md)
 
-此分支以 2.5.13 正式版为基础。测试版会原位升级同一安装，沿用现有订阅和设置。先备份配置，从托盘退出旧版，再运行安装包。两台电脑在「虚拟内网」内安装 Tailscale，登录同一专用网络，分别选中对方并点击「配对 SSH」。核对屏幕上的 8 位码和登录账户，两端确认后等待各自的公钥登录检查通过。新装环境无需下载脚本或另装 PowerShell 7。
+RelayPilot 支持 Clash/Mihomo 订阅和 WireGuard 配置，可按规则分流、自动切换故障或变慢的节点，并按网站查看直连和代理用量。在「规则」中可以分别排除香港、澳门节点。
 
-RelayPilot 是 Windows x64 代理客户端。可以导入 Clash/Mihomo 订阅和 WireGuard 配置，按规则分流，自动切换故障或变慢的节点，并按网站查看直连和代理用量。
+从 2.5.13 或双机预览版升级，请先备份配置，从托盘退出旧版，再运行上方安装包。2.5.16 开始默认在启动后检查正式版，在后台下载并核验更新。下次完整启动时自动安装，Windows 可能要求管理员确认。可在「设置 → RelayPilot 基础设置」中关闭自动更新，或点「检查更新」手动升级。
 
-**[下载 RelayPilot 2.5.13 正式版](https://github.com/ManYmf/RelayPilot/releases/download/v2.5.13/RelayPilot_2.5.13_x64-setup.exe)** · [发行说明、源码包和 SHA-256](https://github.com/ManYmf/RelayPilot/releases/tag/v2.5.13)
+## 双机 SSH
+
+在两台电脑的「虚拟内网」中安装 Tailscale，登录同一专用网络，分别选中对方并点击「配对 SSH」。核对两端的登录账户和 8 位码，确认后等待双方的公钥登录检查通过。无需手动运行脚本。安装或升级 RelayPilot 本身不会启用 SSH。
+
+[配对与撤销授权](./desktop/使用说明.md) · [可选的自建控制端与中继](./desktop/mesh-server/README.md)
 
 ## 安装与升级
 

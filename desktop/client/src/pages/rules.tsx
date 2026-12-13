@@ -58,6 +58,11 @@ const RulesPage = () => {
     virtuosoRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  const regionFilters = [
+    ['relay_exclude_hong_kong', t('rules.page.excludeHongKong')],
+    ['relay_exclude_macau', t('rules.page.excludeMacau')],
+  ] as const
+
   return (
     <BasePage
       full
@@ -68,19 +73,24 @@ const RulesPage = () => {
         flexDirection: 'column',
         overflow: 'auto',
       }}
-      header={
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+      header={<ProviderButton />}
+    >
+      <Box
+        sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mx: '10px', pt: 1 }}
+      >
+        {regionFilters.map(([setting, label]) => (
           <FormControlLabel
-            label={t('rules.page.excludeHongKong')}
+            key={setting}
+            label={label}
             sx={{ m: 0, gap: 1 }}
             control={
               <Switch
-                checked={verge?.relay_exclude_hong_kong ?? false}
+                checked={verge?.[setting] ?? false}
                 disabled={!verge || savingFilter}
                 onChange={async (_, enabled) => {
                   setSavingFilter(true)
                   try {
-                    await patchVerge({ relay_exclude_hong_kong: enabled })
+                    await patchVerge({ [setting]: enabled })
                   } catch (error) {
                     showNotice.error(error)
                   } finally {
@@ -90,10 +100,8 @@ const RulesPage = () => {
               />
             }
           />
-          <ProviderButton />
-        </Box>
-      }
-    >
+        ))}
+      </Box>
       <Box
         sx={{
           pt: 1,

@@ -19,6 +19,12 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v2.5.16 · Windows 正式版
+
+- 新增启动检查、后台下载和下次启动自动安装，可在设置中关闭或手动检查。
+- 新增「虚拟内网」界面，支持安装 Tailscale、配对双向 SSH 和撤销授权。
+- 新增「排除澳门节点」，可与「排除香港节点」分别设置。
+
 ## v2.5.15 · 双机互联测试版
 
 - Windows 可在虚拟内网页安装 Tailscale，按需关闭 DNS 和子网接管。

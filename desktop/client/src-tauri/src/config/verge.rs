@@ -129,6 +129,7 @@ pub struct IVerge {
     pub auto_close_connection: Option<bool>,
 
     pub auto_check_update: Option<bool>,
+    pub relay_auto_update: Option<bool>,
     #[specta(type = Option<std::string::String>)]
     pub default_latency_test: Option<String>,
 
@@ -142,6 +143,8 @@ pub struct IVerge {
     pub enable_builtin_enhanced: Option<bool>,
 
     pub relay_exclude_hong_kong: Option<bool>,
+
+    pub relay_exclude_macau: Option<bool>,
 
     pub proxy_layout_column: Option<u8>,
 
@@ -406,8 +409,10 @@ impl IVerge {
             proxy_guard_duration: Some(30),
             auto_close_connection: Some(true),
             auto_check_update: Some(false),
+            relay_auto_update: Some(true),
             enable_builtin_enhanced: Some(true),
             relay_exclude_hong_kong: Some(false),
+            relay_exclude_macau: Some(false),
             auto_log_clean: Some(2), // 1: 1天, 2: 7天, 3: 30天, 4: 90天
             enable_auto_backup_schedule: Some(false),
             auto_backup_interval_hours: Some(24),
@@ -503,12 +508,14 @@ impl IVerge {
 
         patch!(auto_close_connection);
         patch!(auto_check_update);
+        patch!(relay_auto_update);
         patch!(default_latency_test);
         patch!(default_latency_timeout);
         patch!(enable_auto_delay_detection);
         patch!(auto_delay_detection_interval_minutes);
         patch!(enable_builtin_enhanced);
         patch!(relay_exclude_hong_kong);
+        patch!(relay_exclude_macau);
         patch!(proxy_layout_column);
         patch!(test_list);
         patch!(auto_log_clean);

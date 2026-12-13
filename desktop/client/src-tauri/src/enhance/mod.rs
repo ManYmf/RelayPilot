@@ -1,9 +1,9 @@
 use crate::core::notify::NoticeStatus;
 mod chain;
 pub mod field;
-mod hong_kong;
 mod merge;
 mod policy;
+mod region_filter;
 mod script;
 pub mod seq;
 mod tun;
@@ -40,6 +40,7 @@ struct ConfigValues {
     enable_tun: bool,
     enable_builtin: bool,
     exclude_hong_kong: bool,
+    exclude_macau: bool,
     socks_enabled: bool,
     http_enabled: bool,
     enable_dns_settings: bool,
@@ -129,6 +130,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
     } = **verge_arc;
     let enable_external_controller = enable_external_controller.unwrap_or(false);
     let exclude_hong_kong = verge_arc.relay_exclude_hong_kong.unwrap_or(false);
+    let exclude_macau = verge_arc.relay_exclude_macau.unwrap_or(false);
     let dns_settings = verge_arc.dns_settings_for(profile_uid);
     let dns_override_confirmation = dns_settings.confirmation;
 
@@ -156,6 +158,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
         enable_tun,
         enable_builtin,
         exclude_hong_kong,
+        exclude_macau,
         socks_enabled,
         http_enabled,
         enable_dns_settings,
@@ -904,6 +907,7 @@ pub async fn enhance(
         enable_tun,
         enable_builtin,
         exclude_hong_kong,
+        exclude_macau,
         socks_enabled,
         http_enabled,
         enable_dns_settings,
@@ -991,9 +995,7 @@ pub async fn enhance(
     let mut config = config;
     let strict = policy.apply(&mut config)?;
     let mut config = cleanup_proxy_groups_except(config, &strict);
-    if exclude_hong_kong {
-        hong_kong::apply(&mut config)?;
-    }
+    region_filter::apply(&mut config, exclude_hong_kong, exclude_macau)?;
     crate::mesh::enhance(&mut config)?;
     let config = use_sort(config);
 

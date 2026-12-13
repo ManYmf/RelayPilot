@@ -893,6 +893,7 @@ export interface TranslationResources {
       }
       page: {
         excludeHongKong: string
+        excludeMacau: string
         provider: {
           actions: {
             update: string
@@ -953,6 +954,8 @@ export interface TranslationResources {
               browse: string
             }
             fields: {
+              autoUpdate: string
+              autoUpdateHint: string
               copyEnvType: string
               hotkeySetting: string
               language: string
@@ -1450,6 +1453,8 @@ export interface TranslationResources {
           messages: {
             available: string
             breakChangeError: string
+            checkFailed: string
+            checking: string
           }
           title: string
         }

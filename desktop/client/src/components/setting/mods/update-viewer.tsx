@@ -12,7 +12,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import type { Options as ReactMarkdownOptions } from 'react-markdown'
 
-import { BaseDialog, DialogRef } from '@/components/base'
+import { BaseDialog, type DialogRef } from '@/components/base'
 import { useUpdate } from '@/hooks/use-update'
 import type { DownloadEvent } from '@/services/bindings'
 import {
@@ -64,8 +64,6 @@ const GITHUB_ALERT_PATTERN =
 const GITHUB_ALERT_CLASS_PATTERN =
   /markdown-alert-(note|tip|important|warning|caution)/
 const UPDATE_MARKDOWN_ID_PREFIX = 'update-markdown-'
-
-const shouldShowReleaseNotes = (language: string) => language === 'zh'
 
 const LazyReactMarkdown = lazy(async () => {
   const [
@@ -174,7 +172,7 @@ const remarkGitHubAlerts = (labels: Record<GitHubAlertType, string>) => {
 }
 
 export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
 
   const [open, setOpen] = useState(false)
   const updateState = useUpdateState()
@@ -216,16 +214,8 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
     [githubAlertLabels],
   )
 
-  const activeLanguage = i18n.resolvedLanguage ?? i18n.language
-  const markdownContent = useMemo(() => {
-    if (!updateInfo?.body) {
-      return t('settings.modals.update.messages.available')
-    }
-    if (!shouldShowReleaseNotes(activeLanguage)) {
-      return t('settings.modals.update.messages.available')
-    }
-    return updateInfo?.body
-  }, [activeLanguage, t, updateInfo])
+  const markdownContent =
+    updateInfo?.body || t('settings.modals.update.messages.available')
 
   const breakChangeFlag = useMemo(() => {
     if (!updateInfo?.body) {
@@ -235,7 +225,7 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
   }, [updateInfo])
 
   const onUpdate = useLockFn(async () => {
-    if (!updateInfo?.body) return
+    if (!updateInfo) return
     if (breakChangeFlag) {
       showNotice.error('settings.modals.update.messages.breakChangeError')
       return
@@ -328,7 +318,7 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
             sx={{ whiteSpace: 'nowrap' }}
             onClick={() => {
               openUrlWithNotice(
-                `https://github.com/clash-verge-rev/clash-verge-rev/releases/tag/v${updateInfo?.version}`,
+                `https://github.com/ManYmf/RelayPilot/releases/tag/v${updateInfo?.version}`,
               )
             }}
           >
@@ -346,7 +336,8 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
       }}
       okBtn={t('settings.modals.update.actions.update')}
       cancelBtn={t('shared.actions.cancel')}
-      onClose={() => setOpen(false)}
+      loading={updateState}
+      onClose={updateState ? undefined : () => setOpen(false)}
       onCancel={() => {
         if (updateState) {
           void mutate(() => cancelUpdateDownload(), {

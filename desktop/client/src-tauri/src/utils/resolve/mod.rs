@@ -55,6 +55,11 @@ pub(crate) fn resolve_setup_async() {
 async fn resolve_setup() {
     logging!(info, Type::ClashVergeRev, "Version: {}", env!("CARGO_PKG_VERSION"));
 
+    #[cfg(windows)]
+    if let Err(error) = crate::core::SilentUpdater::global().apply_pending(Handle::app_handle()).await {
+        logging!(warn, Type::Setup, "Update skipped, starting normally: {error:#}");
+    }
+
     // Migrate before windows or timers can change the loaded config.
     logging_error!(Type::Setup, init::migrate_short_update_intervals().await);
 
@@ -192,6 +197,7 @@ async fn init_silent_updater() {
     }
 
     // Install cached updates before starting background checks.
+    #[cfg(not(windows))]
     if SilentUpdater::global().try_install_on_startup(app_handle).await {
         logging!(info, Type::Setup, "Update installed at startup, restarting...");
         feat::restart_app().await;

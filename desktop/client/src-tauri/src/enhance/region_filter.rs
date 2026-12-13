@@ -6,9 +6,13 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 
 // Shared by Rust, Mihomo's provider/group filters and the provider override expression.
-const REGION: &str =
+const HONG_KONG: &str =
     r"(?i)香[\s._-]*港|🇭🇰|hong[\s._-]*kong|(?:^|[^a-zａ-ｚ])[hｈ][kｋ](?:[gｇ]|[bｂ][nｎ])?(?:$|[^a-zａ-ｚ])";
-static HK: LazyLock<Regex> = LazyLock::new(|| Regex::new(REGION).expect("valid Hong Kong name pattern"));
+const MACAU: &str = r"(?i)澳[\s._-]*[门門]|🇲🇴|(?:^|[^a-zａ-ｚ])(?:maca[ou]|[mｍ](?:[oｏ]|[fｆ][mｍ]))(?:$|[^a-zａ-ｚ])";
+static HK: LazyLock<Regex> = LazyLock::new(|| Regex::new(HONG_KONG).expect("valid Hong Kong name pattern"));
+static MO: LazyLock<Regex> = LazyLock::new(|| Regex::new(MACAU).expect("valid Macau name pattern"));
+static BOTH: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!("{HONG_KONG}|{MACAU}")).expect("valid combined region pattern"));
 
 fn string<'a>(item: &'a Value, key: &str) -> Option<&'a str> {
     item.get(key).and_then(Value::as_str)
@@ -26,13 +30,13 @@ fn add_filter(settings: &mut Mapping, pattern: &str) -> Result<()> {
     Ok(())
 }
 
-fn filter_provider(provider: &mut Mapping) -> Result<()> {
+fn filter_provider(provider: &mut Mapping, pattern: &str) -> Result<()> {
     let has_payload = provider
         .get("payload")
         .and_then(Value::as_sequence)
         .is_some_and(|p| !p.is_empty());
     if !has_payload {
-        add_filter(provider, REGION)?;
+        add_filter(provider, pattern)?;
         if !provider.contains_key("override") {
             return Ok(());
         }
@@ -49,7 +53,7 @@ fn filter_provider(provider: &mut Mapping) -> Result<()> {
         .or_insert_with(|| Value::Sequence(Vec::new()))
         .as_sequence_mut()
         .ok_or_else(|| anyhow!("provider override-expr must be a list"))?;
-    let quoted_pattern = serde_json::to_string(REGION)?;
+    let quoted_pattern = serde_json::to_string(pattern)?;
     expressions.push(format!(r#"(select(.name | test({quoted_pattern})) | .type) = "reject""#).into());
     Ok(())
 }
@@ -102,13 +106,19 @@ fn referenced(value: &Value, blocked: &HashSet<String>, needed: &mut HashSet<Str
     }
 }
 
-pub(super) fn apply(config: &mut Mapping) -> Result<()> {
+pub(super) fn apply(config: &mut Mapping, exclude_hong_kong: bool, exclude_macau: bool) -> Result<()> {
+    let region: &Regex = match (exclude_hong_kong, exclude_macau) {
+        (true, true) => &BOTH,
+        (true, false) => &HK,
+        (false, true) => &MO,
+        (false, false) => return Ok(()),
+    };
     let mut blocked = HashSet::new();
     let mut safe_fallbacks = HashSet::from(["REJECT".to_owned(), "REJECT-DROP".to_owned()]);
     if let Some(proxies) = config.get_mut("proxies").and_then(Value::as_sequence_mut) {
         proxies.retain(|proxy| {
             if let Some(name) = string(proxy, "name") {
-                if HK.is_match(name) {
+                if region.is_match(name) {
                     blocked.insert(name.to_owned());
                     return false;
                 }
@@ -123,7 +133,7 @@ pub(super) fn apply(config: &mut Mapping) -> Result<()> {
     if let Some(providers) = config.get_mut("proxy-providers").and_then(Value::as_mapping_mut) {
         has_providers = !providers.is_empty();
         for provider in providers.values_mut().filter_map(Value::as_mapping_mut) {
-            filter_provider(provider)?;
+            filter_provider(provider, region.as_str())?;
         }
     }
     let mut explicit_global = false;
@@ -141,17 +151,17 @@ pub(super) fn apply(config: &mut Mapping) -> Result<()> {
         }
     }
     if let Some(groups) = config.get_mut("proxy-groups").and_then(Value::as_sequence_mut) {
-        let hk_groups: Vec<_> = groups
+        let region_groups: Vec<_> = groups
             .iter()
             .filter_map(|g| string(g, "name"))
-            .filter(|n| HK.is_match(n))
+            .filter(|n| region.is_match(n))
             .map(|n| regex::escape(n).replace('`', r"\x60"))
             .collect();
-        let group_filter = if hk_groups.is_empty() {
-            REGION.to_owned()
+        let group_filter = if region_groups.is_empty() {
+            region.as_str().to_owned()
         } else {
             // A group may have a geographic label but contain several regions.
-            format!(r"^(?!(?:{})$).*?(?:{})", hk_groups.join("|"), REGION)
+            format!(r"^(?!(?:{})$).*?(?:{})", region_groups.join("|"), region.as_str())
         };
         for group in groups.iter_mut().filter_map(Value::as_mapping_mut) {
             if let Some(name) = group.get("name").and_then(Value::as_str) {
@@ -238,6 +248,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn removes_macau_nodes_from_choices_and_rewrites_their_routes() -> Result<()> {
+        let mut config: Mapping = serde_yaml_ng::from_str(
+            r#"
+proxies: [{name: '澳門 MO01', type: http}, {name: '日本', type: http}]
+proxy-groups: [{name: '手动', type: select, proxies: ['澳門 MO01', '日本']}]
+rules: ['MATCH,澳門 MO01']
+"#,
+        )?;
+        apply(&mut config, false, true)?;
+        assert_eq!(config["proxies"].as_sequence().unwrap().len(), 1);
+        assert_eq!(
+            config["proxy-groups"][0]["proxies"],
+            serde_yaml_ng::from_str::<Value>("[日本]")?
+        );
+        assert_eq!(config["rules"][0].as_str(), Some("MATCH,REJECT"));
+        Ok(())
+    }
+
+    #[test]
     fn filters_nodes_routes_and_global_without_changing_the_source() -> Result<()> {
         let source: Mapping = serde_yaml_ng::from_str(
             r#"
@@ -253,7 +282,7 @@ sub-rules: { nested: ['MATCH,香港 A'] }
 "#,
         )?;
         let mut config = source.clone();
-        apply(&mut config)?;
+        apply(&mut config, true, false)?;
         assert_eq!(source["proxies"][0]["type"].as_str(), Some("socks5"));
         assert_eq!(
             config["proxy-groups"][0]["proxies"],
@@ -293,7 +322,7 @@ proxy-groups:
   - {name: Dynamic, type: select, use: [remote], exclude-filter: test}
 "#,
         )?;
-        apply(&mut config)?;
+        apply(&mut config, true, false)?;
         assert_eq!(config["proxies"].as_sequence().map(Vec::len), Some(1));
         assert_eq!(config["proxy-groups"].as_sequence().map(Vec::len), Some(2));
         assert_eq!(
@@ -326,7 +355,7 @@ proxy-groups:
   - {name: Private, type: select, proxies: [HK01], empty-fallback: Japan}
 "#,
         )?;
-        apply(&mut config)?;
+        apply(&mut config, true, false)?;
         assert_eq!(config["proxy-groups"][0]["empty-fallback"].as_str(), Some("REJECT"));
         assert_eq!(
             config["proxy-groups"][1]["proxies"],
@@ -352,5 +381,57 @@ proxy-groups:
         for name in ["Bathkeeper", "shkola", "hkexample", "Tokyo", "Germany 5x"] {
             assert!(!HK.is_match(name), "{name}");
         }
+        for name in [
+            "澳门",
+            "澳 門",
+            "🇲🇴 01",
+            "Macau",
+            "mAcAo-02",
+            "MO01",
+            "日本_MO_02",
+            "ＭＯ９",
+            "MFM-1",
+        ] {
+            assert!(MO.is_match(name), "{name}");
+        }
+        for name in [
+            "Tokyo",
+            "Moscow",
+            "PremiumOne",
+            "🇦🇺 澳大利亚",
+            "Macauley",
+            "MOdE",
+            "ＹＭＯ",
+        ] {
+            assert!(!MO.is_match(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn uses_the_enabled_regions_for_nodes_and_dynamic_providers() -> Result<()> {
+        let source: Mapping = serde_yaml_ng::from_str(
+            r#"
+proxies: [{name: HK01, type: http}, {name: MO01, type: http}, {name: Tokyo, type: http}]
+proxy-providers: { remote: {type: file, path: nodes.yaml} }
+proxy-groups: [{name: Auto, type: select, use: [remote]}]
+"#,
+        )?;
+        for (hk, mo) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut config = source.clone();
+            apply(&mut config, hk, mo)?;
+            if !hk && !mo {
+                assert_eq!(config, source);
+                continue;
+            }
+            let nodes = config["proxies"].as_sequence().unwrap();
+            let filter = config["proxy-providers"]["remote"]["exclude-filter"].as_str().unwrap();
+            assert_eq!(config["proxy-groups"][0]["exclude-filter"].as_str(), Some(filter));
+            let filter = Regex::new(filter)?;
+            for (name, blocked) in [("HK01", hk), ("MO01", mo), ("Tokyo", false)] {
+                assert_eq!(nodes.iter().any(|n| string(n, "name") == Some(name)), !blocked);
+                assert_eq!(filter.is_match(name), blocked);
+            }
+        }
+        Ok(())
     }
 }

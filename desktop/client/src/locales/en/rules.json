@@ -9,6 +9,7 @@
       }
     },
     "excludeHongKong": "Exclude Hong Kong nodes",
+    "excludeMacau": "Exclude Macau nodes",
     "title": "Rules"
   },
   "feedback": {

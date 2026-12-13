@@ -1,10 +1,11 @@
 import { ContentCopyRounded } from '@mui/icons-material'
 import { Button, Input, MenuItem, Select } from '@mui/material'
 import { open } from '@tauri-apps/plugin-dialog'
-import { useCallback, useRef } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { DialogRef, TooltipIcon } from '@/components/base'
+import { type DialogRef, Switch, TooltipIcon } from '@/components/base'
+import { useUpdate } from '@/hooks/use-update'
 import { useVerge } from '@/hooks/use-verge'
 import { navigationItems } from '@/pages/_navigation-meta'
 import { copyClashEnv } from '@/services/cmds'
@@ -12,6 +13,7 @@ import { supportedLanguages } from '@/services/i18n'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import getSystem from '@/utils/get-system'
+import { version } from '@root/package.json'
 
 import { BackupViewer } from './mods/backup-viewer'
 import { ConfigViewer } from './mods/config-viewer'
@@ -70,6 +72,27 @@ const SettingVergeBasic = ({ onError }: Props) => {
   const layoutRef = useRef<DialogRef>(null)
   const updateRef = useRef<DialogRef>(null)
   const backupRef = useRef<DialogRef>(null)
+  const { checkUpdate } = useUpdate()
+  const [checking, setChecking] = useState(false)
+  const autoUpdateLabel = t('settings.components.verge.basic.fields.autoUpdate')
+
+  const checkForUpdates = async () => {
+    setChecking(true)
+    try {
+      const { data } = await checkUpdate()
+      if (data) {
+        updateRef.current?.open()
+      } else {
+        showNotice.success(
+          'settings.components.verge.advanced.notifications.latestVersion',
+        )
+      }
+    } catch {
+      showNotice.error('settings.modals.update.messages.checkFailed')
+    } finally {
+      setChecking(false)
+    }
+  }
 
   const onChangeData = (patch: any) => {
     mutateVerge({ ...verge, ...patch }, false)
@@ -99,6 +122,41 @@ const SettingVergeBasic = ({ onError }: Props) => {
       <LayoutViewer ref={layoutRef} />
       <UpdateViewer ref={updateRef} />
       <BackupViewer ref={backupRef} />
+
+      {OS === 'windows' && (
+        <>
+          <SettingItem
+            label={autoUpdateLabel}
+            secondary={t(
+              'settings.components.verge.basic.fields.autoUpdateHint',
+            )}
+          >
+            <GuardState
+              value={verge?.relay_auto_update ?? true}
+              valueProps="checked"
+              onCatch={onError}
+              onFormat={(_, checked: boolean) => checked}
+              onChange={(enabled) =>
+                onChangeData({ relay_auto_update: enabled })
+              }
+              onGuard={(enabled) => patchVerge({ relay_auto_update: enabled })}
+            >
+              <Switch
+                edge="end"
+                disabled={!verge}
+                slotProps={{ input: { 'aria-label': autoUpdateLabel } }}
+              />
+            </GuardState>
+          </SettingItem>
+          <SettingItem label={`RelayPilot v${version}`}>
+            <Button size="small" onClick={checkForUpdates} disabled={checking}>
+              {checking
+                ? t('settings.modals.update.messages.checking')
+                : t('settings.components.verge.advanced.fields.checkUpdates')}
+            </Button>
+          </SettingItem>
+        </>
+      )}
 
       <SettingItem label={t('settings.components.verge.basic.fields.language')}>
         <GuardState

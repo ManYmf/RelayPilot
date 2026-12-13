@@ -7,7 +7,7 @@ Run these commands in PowerShell 7 from the repository's `desktop` directory. Pr
 .\build\package.ps1
 ```
 
-Pass `-SevenZip "C:\path\to\7z.exe"` to setup when 7-Zip is outside PATH and the usual install location. Setup verifies the input archive hashes before use. It provisions Node 26.13.0, pnpm 12.16.1, Rust 1.99.1 and NSIS 3.13 within `.buildcache`. It reads the upstream installer as an archive. Package builds the optional private service helpers first, builds the TypeScript frontend and Rust application from the local fork, and then invokes the stock Tauri NSIS template with RelayPilot's installer hooks. The release build uses 16 codegen units, optimization level 2, no LTO, and no Rust debug information. An unsigned Windows installer is written to `.buildcache\target\release\bundle\nsis\RelayPilot_2.5.15_x64-setup.exe`.
+Pass `-SevenZip "C:\path\to\7z.exe"` to setup when 7-Zip is outside PATH and the usual install location. Setup verifies the input archive hashes before use. It provisions Node 26.13.0, pnpm 12.16.1, Rust 1.99.1 and NSIS 3.13 within `.buildcache`. It reads the upstream installer as an archive. Package builds the optional private service helpers first, builds the TypeScript frontend and Rust application from the local fork, and then invokes the stock Tauri NSIS template with RelayPilot's installer hooks. The release build uses 16 codegen units, optimization level 2, no LTO, and no Rust debug information. An unsigned Windows installer is written to `.buildcache\target\release\bundle\nsis\RelayPilot_2.5.16_x64-setup.exe`.
 
 | Component | Source or location |
 | --- | --- |
@@ -19,9 +19,18 @@ Pass `-SevenZip "C:\path\to\7z.exe"` to setup when 7-Zip is outside PATH and the
 | App installation | Fresh installs use `%ProgramFiles%\RelayPilot\RelayPilotDesk.exe`. Upgrades from Preview reuse its registered installation directory. The private service is optional and explicitly installed from Settings. |
 | Per-user data | `%APPDATA%\app.relaypilot.preview` is retained so existing profiles, settings and WebView2 storage stay available after a Preview upgrade. |
 | Service and system settings | `relaypilot_preview_service`, protected root `%ProgramData%\relaypilot-preview-service`, protocols `relaypilot://` and `relaypilot-preview://`. A custom client cannot simultaneously own Windows system proxy/TUN with another active proxy client. Exit or disconnect the other client before enabling either mode. TUN requires the optional service or launching RelayPilot as administrator. |
-| Updating | Exit the running app and install a new RelayPilot Windows release manually. The uninstaller removes RelayPilot's optional service and its startup tasks. |
+| Updating | Install 2.5.16 once to enable signed updates on startup. Automatic installation runs at the next full launch before the proxy core starts. The uninstaller removes RelayPilot's optional service and its startup tasks. |
 
 To verify a build without launching or installing it, run `build/verify-package.ps1 -Installer <path-to-setup.exe>`. This extracts the NSIS payload into the local cache and compares SHA-256 digests with the compiled application, fork-specific service tools, the metered stable and stock alpha Mihomo binaries, usage collector and its runtime, geographic databases, license and WebView2 bootstrapper.
+
+## Publish a Windows update
+
+Use the existing private signing key and its matching `.pub` file outside the checkout. Protect both the key and its offline backup. A replacement key cannot sign updates for installations that trust the current one. For a separate fork, generate a separate Tauri key pair and change the pinned public key and release URLs. Never put the private key in an installer, repository or release.
+
+1. Bump the stable version in `client/package.json`, `client/src-tauri/tauri.conf.json`, `client/src-tauri/Cargo.toml` and the matching Cargo.lock entry. Build the installer as above.
+2. Run `pwsh -NoProfile -File build/sign-update.ps1 -Notes "Release notes" -SigningKey "path/to/release.key"` from the desktop directory. The separate signing step keeps keys out of ordinary builds. The tool checks payloads and version, binds the version in the Tauri signature and tests the manifest with the updater plugin. This signature is independent of Windows Authenticode.
+3. Create a draft GitHub release at the matching `vX.Y.Z` tag. Upload the installer, its detached `.sig`, `latest.json` and `SHA256SUMS.txt` from `.buildcache/release-X.Y.Z`. Publish as the latest stable release after verifying all uploaded digests. Keep previews marked as prereleases.
+4. Run `.buildcache/target/release/examples/verify-update.exe .buildcache/release-X.Y.Z --online` to check the public manifest and downloaded installer with a simulated older client. This verifier never installs anything.
 
 ## Check Windows mesh integration
 
@@ -40,7 +49,7 @@ Run as a normal user:
 ```powershell
 .\build\setup.ps1 -Offline -SevenZip 'C:\Program Files\7-Zip\7z.exe'
 .\build\package.ps1 -Offline
-.\build\verify-package.ps1 -Installer '.\.buildcache\target\release\bundle\nsis\RelayPilot_2.5.15_x64-setup.exe'
+.\build\verify-package.ps1 -Installer '.\.buildcache\target\release\bundle\nsis\RelayPilot_2.5.16_x64-setup.exe'
 ```
 
 Setup reports the missing filename if a required archive was not copied. This mode builds a new executable from source. The source archive intentionally excludes the multi-gigabyte caches and Windows SDK. For air-gapped end-user installations, preinstall the Microsoft WebView2 Evergreen runtime using Microsoft's standalone installer. The small bootstrapper embedded in the RelayPilot installer requires a network connection on machines missing WebView2.

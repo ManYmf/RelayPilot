@@ -170,7 +170,7 @@
   "components": {
     "verge": {
       "basic": {
-        "title": "Verge Basic Setting",
+        "title": "RelayPilot Basic Setting",
         "actions": {
           "browse": "Browse"
         },
@@ -183,6 +183,8 @@
           "language": "Language",
           "themeMode": "Theme Mode",
           "trayClickEvent": "Tray Click Event",
+          "autoUpdate": "Automatic updates",
+          "autoUpdateHint": "RelayPilot checks at startup and daily, then downloads updates in the background. Updates install automatically the next time you quit and reopen the app. Windows may ask for approval.",
           "copyEnvType": "Copy Env Type",
           "startPage": "Start Page",
           "startupScript": "Startup Script",
@@ -193,7 +195,7 @@
         }
       },
       "advanced": {
-        "title": "Verge Advanced Setting",
+        "title": "RelayPilot Advanced Setting",
         "tooltips": {
           "backupInfo": "Support local or WebDAV backup of configuration files",
           "openConfDir": "If the software runs abnormally, BACKUP and delete all files in this folder then restart the software",
@@ -217,7 +219,7 @@
           "liteModeSettings": "LightWeight Mode Settings",
           "exit": "Exit",
           "exportDiagnostics": "Export Diagnostic Info",
-          "vergeVersion": "Verge Version"
+          "vergeVersion": "RelayPilot Version"
         }
       },
       "theme": {
@@ -453,10 +455,12 @@
       "title": "New Version v{{version}}",
       "actions": {
         "goToRelease": "Go to Release Page",
-        "update": "Update"
+        "update": "Download and restart to install"
       },
       "messages": {
-        "breakChangeError": "This version is a major update and does not support in-app updates. Please uninstall it and manually download and install the new version",
+        "checking": "Checking…",
+        "checkFailed": "Unable to check for updates. Check your connection to GitHub and try again.",
+        "breakChangeError": "This version requires a manual upgrade. See the RelayPilot release page for instructions.",
         "available": "A new version is available"
       },
       "alerts": {

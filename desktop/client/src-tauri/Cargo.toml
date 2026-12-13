@@ -1,6 +1,6 @@
 [package]
 name = "clash-verge"
-version = "2.5.15"
+version = "2.5.16"
 description = "RelayPilot desktop client"
 authors = ["zzzgydi", "Tunglies", "wonfen", "MystiPanda"]
 license = "GPL-3.0-only"
@@ -157,6 +157,7 @@ tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-updater = "2.14.1"
 
 [dev-dependencies]
+tauri = { workspace = true, features = ["test"] }
 criterion = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 warp = { version = "0.4.3", features = ["test"] }

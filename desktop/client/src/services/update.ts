@@ -71,7 +71,7 @@ const localVersionNormalized = normalizeVersion(appVersion)
 
 export const checkUpdateSafe = async (
   options?: CheckOptions,
-): Promise<Update | null> => {
+): Promise<Pick<Update, 'version' | 'body' | 'available'> | null> => {
   const result = await check(options ?? {})
   if (!result) return null
 
@@ -82,16 +82,16 @@ export const checkUpdateSafe = async (
     /^\d+\.\d+\.\d+\+[0-9A-Za-z.-]+$/.test(localVersionNormalized ?? '') &&
     remoteVersion === localVersionNormalized?.split('+')[0]
 
-  if (comparison !== null && comparison <= 0 && !isBuildToStable) {
-    try {
-      await result.close()
-    } catch (err) {
-      console.warn('[updater] failed to close stale update resource', err)
-    }
-    return null
+  // The backend checks the version again before installation. Only cache the UI metadata.
+  const { version, body, available } = result
+  try {
+    await result.close()
+  } catch (err) {
+    console.warn('[updater] failed to close update resource', err)
   }
+  if (comparison !== null && comparison <= 0 && !isBuildToStable) return null
 
-  return result
+  return { version, body, available }
 }
 
 export type { CheckOptions }
