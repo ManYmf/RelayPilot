@@ -146,6 +146,10 @@ pub struct IVerge {
 
     pub relay_exclude_macau: Option<bool>,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Option<Vec<std::string::String>>)]
+    pub relay_tun_bypass_apps: Option<Vec<String>>,
+
     pub proxy_layout_column: Option<u8>,
 
     pub test_list: Option<Vec<IVergeTestItem>>,
@@ -516,6 +520,7 @@ impl IVerge {
         patch!(enable_builtin_enhanced);
         patch!(relay_exclude_hong_kong);
         patch!(relay_exclude_macau);
+        patch!(relay_tun_bypass_apps);
         patch!(proxy_layout_column);
         patch!(test_list);
         patch!(auto_log_clean);

@@ -19,6 +19,10 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v2.6.0 · Windows 正式版
+
+- 新增「虚拟网卡模式」的「直连放行应用」，支持按运行中应用、程序或目录在开启 TUN 时强制走本地直连。
+
 ## v2.5.17 · Windows 正式版
 
 - 新增 SSH 配对步骤和耗时显示，Windows 提供安装进度时同步显示百分比。

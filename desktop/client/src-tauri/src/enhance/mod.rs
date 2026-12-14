@@ -7,6 +7,7 @@ mod region_filter;
 mod script;
 pub mod seq;
 mod tun;
+mod tun_bypass;
 
 use self::{
     chain::{AsyncChainItemFrom as _, ChainItem, ChainType},
@@ -41,6 +42,7 @@ struct ConfigValues {
     enable_builtin: bool,
     exclude_hong_kong: bool,
     exclude_macau: bool,
+    tun_bypass_apps: Vec<String>,
     socks_enabled: bool,
     http_enabled: bool,
     enable_dns_settings: bool,
@@ -131,6 +133,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
     let enable_external_controller = enable_external_controller.unwrap_or(false);
     let exclude_hong_kong = verge_arc.relay_exclude_hong_kong.unwrap_or(false);
     let exclude_macau = verge_arc.relay_exclude_macau.unwrap_or(false);
+    let tun_bypass_apps = verge_arc.relay_tun_bypass_apps.clone().unwrap_or_default();
     let dns_settings = verge_arc.dns_settings_for(profile_uid);
     let dns_override_confirmation = dns_settings.confirmation;
 
@@ -159,6 +162,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
         enable_builtin,
         exclude_hong_kong,
         exclude_macau,
+        tun_bypass_apps,
         socks_enabled,
         http_enabled,
         enable_dns_settings,
@@ -226,7 +230,8 @@ async fn collect_profile_items(profiles: &IProfiles) -> Result<ProfileItems> {
         },),
         async {
             match profiles.get_item(&groups_uid) {
-                Ok(item) => <Option<ChainItem>>::from_async(item).await
+                Ok(item) => <Option<ChainItem>>::from_async(item)
+                    .await
                     .filter(|chain| matches!(chain.data, ChainType::Groups(_)))
                     .ok_or_else(|| anyhow::anyhow!("无法读取订阅的策略组覆盖：{groups_uid}")),
                 Err(_) if current_item.current_groups().is_none() => Ok(ChainItem {
@@ -777,7 +782,11 @@ fn cleanup_proxy_groups_except(mut config: Mapping, strict: &HashSet<std::string
     if let Some(Value::Sequence(groups)) = config.get_mut("proxy-groups") {
         for group in groups {
             if let Some(group_map) = group.as_mapping_mut() {
-                if group_map.get("name").and_then(Value::as_str).is_some_and(|n| strict.contains(n)) {
+                if group_map
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|n| strict.contains(n))
+                {
                     continue;
                 }
                 let mut has_valid_provider = false;
@@ -908,6 +917,7 @@ pub async fn enhance(
         enable_builtin,
         exclude_hong_kong,
         exclude_macau,
+        tun_bypass_apps,
         socks_enabled,
         http_enabled,
         enable_dns_settings,
@@ -996,6 +1006,9 @@ pub async fn enhance(
     let strict = policy.apply(&mut config)?;
     let mut config = cleanup_proxy_groups_except(config, &strict);
     region_filter::apply(&mut config, exclude_hong_kong, exclude_macau)?;
+    if enable_tun && !tun_bypass_apps.is_empty() {
+        tun_bypass::apply(&mut config, &tun_bypass_apps)?;
+    }
     crate::mesh::enhance(&mut config)?;
     let config = use_sort(config);
 

@@ -34,9 +34,11 @@ export async function copyClashEnv() {
   return commands.copyClashEnv()
 }
 
-export type { RelayProxyOwner } from './bindings'
+export type { RelayProxyOwner, TunBypassApp } from './bindings'
 
 export const getRelayProxyOwner = () => commands.getRelayProxyOwner()
+
+export const listTunBypassApps = () => commands.listTunBypassApps()
 
 export async function getProfiles(): Promise<IProfilesConfig> {
   return commands.getProfiles()

@@ -496,12 +496,19 @@
         "device": "Device Name",
         "autoRoute": "自動設定全域路由",
         "routeExcludeAddress": "排除自訂網段",
+        "bypassApps": "直連放行應用",
         "strictRoute": "嚴格路由",
         "autoDetectInterface": "自動偵測流量輸出介面",
         "dnsHijack": "DNS 綁架",
         "dnsMode": "DNS 模式",
         "mtu": "最大傳輸單位",
         "autoRedirect": "自動重導"
+      },
+      "actions": {
+        "pickRunningApp": "從執行中應用選擇...",
+        "refreshRunningApps": "重新整理執行中應用",
+        "browseApp": "選擇程式",
+        "browseFolder": "選擇目錄"
       },
       "tooltips": {
         "dnsHijack": "請用半形逗號來區隔多個 DNS 伺服器",
@@ -511,7 +518,9 @@
       "messages": {
         "applied": "設定已套用",
         "invalidRouteExcludeAddress": "請輸入有效的 CIDR 網段",
-        "routeExcludeAddressHint": "僅支援 IPv4/IPv6 CIDR，例如 192.168.0.0/16 或 fd00::/8"
+        "routeExcludeAddressHint": "僅支援 IPv4/IPv6 CIDR，例如 192.168.0.0/16 或 fd00::/8",
+        "bypassAppsHint": "開啟 TUN 模式時，清單中的程式或軟體目錄將強制走本機直連（DIRECT），避免遠端控制等應用被識別為海外連線",
+        "noRunningApps": "未偵測到正在執行的桌面應用"
       }
     },
     "dns": {

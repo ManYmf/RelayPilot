@@ -18,6 +18,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::site_usage::get_relay_site_usage,
             crate::core::smart_group::get_relay_monitor_status,
             cmd::switch_history::get_relay_switch_history,
+            cmd::tun_bypass::list_tun_bypass_apps,
             cmd::probe_listener,
             cmd::save_proxy_ports,
             cmd::get_sys_proxy,

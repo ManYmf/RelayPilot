@@ -99,6 +99,7 @@ verge_registry! {
     enable_builtin_enhanced => NoEffect;
     relay_exclude_hong_kong => [ClashConfig];
     relay_exclude_macau => [ClashConfig];
+    relay_tun_bypass_apps => [ClashConfig];
     proxy_layout_column => NoEffect;
     test_list => NoEffect;
     auto_log_clean => NoEffect;
@@ -203,6 +204,21 @@ mod tests {
                 assert_eq!(saved[other].as_bool(), Some(true));
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn tun_bypass_apps_reloads_on_update_and_clear() -> anyhow::Result<()> {
+        let mut saved = IVerge::default();
+        let set_patch: IVerge = serde_yaml_ng::from_str("relay_tun_bypass_apps:\n  - ToDesk.exe\n")?;
+        assert_eq!(verge_effects(&set_patch), Effects::from([Effect::ClashConfig]));
+        saved.patch_config(&set_patch);
+        assert_eq!(saved.relay_tun_bypass_apps.as_deref(), Some(&["ToDesk.exe".into()][..]));
+
+        let clear_patch: IVerge = serde_yaml_ng::from_str("relay_tun_bypass_apps: []\n")?;
+        assert_eq!(verge_effects(&clear_patch), Effects::from([Effect::ClashConfig]));
+        saved.patch_config(&clear_patch);
+        assert_eq!(saved.relay_tun_bypass_apps.as_deref(), Some(&[][..]));
         Ok(())
     }
 

@@ -27,6 +27,8 @@ export const commands = {
     __TAURI_INVOKE<RelayMonitorStatus>('get_relay_monitor_status'),
   getRelaySwitchHistory: (limit: number) =>
     __TAURI_INVOKE<SwitchHistoryPage>('get_relay_switch_history', { limit }),
+  listTunBypassApps: () =>
+    __TAURI_INVOKE<TunBypassApp[]>('list_tun_bypass_apps'),
   probeListener: (request: ListenerProbe) =>
     __TAURI_INVOKE<ListenerProbeOutcome>('probe_listener', { request }),
   saveProxyPorts: (settings: ProxyPortSettings) =>
@@ -462,6 +464,7 @@ export type IVerge_Deserialize = {
   enable_builtin_enhanced?: boolean | null
   relay_exclude_hong_kong?: boolean | null
   relay_exclude_macau?: boolean | null
+  relay_tun_bypass_apps?: string[] | null
   proxy_layout_column?: number | null
   test_list?: IVergeTestItem[] | null
   /**  0: 不清理; 1: 1天；2: 7天; 3: 30天; 4: 90天 */
@@ -555,6 +558,7 @@ export type IVerge_Serialize = {
   enable_builtin_enhanced: boolean | null
   relay_exclude_hong_kong: boolean | null
   relay_exclude_macau: boolean | null
+  relay_tun_bypass_apps?: string[] | null
   proxy_layout_column: number | null
   test_list: IVergeTestItem[] | null
   /**  0: 不清理; 1: 1天；2: 7天; 3: 30天; 4: 90天 */
@@ -1181,6 +1185,11 @@ export type SystemProxy = {
 export type ToggleableProxyPort = {
   enabled: boolean
   port: number
+}
+
+export type TunBypassApp = {
+  name: string
+  path: string
 }
 
 export type UnlockItem = {

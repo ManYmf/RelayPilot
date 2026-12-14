@@ -1,8 +1,8 @@
 # RelayPilot
 
-**[下载 RelayPilot 2.5.17 正式版 · Windows x64](https://github.com/ManYmf/RelayPilot/releases/download/v2.5.17/RelayPilot_2.5.17_x64-setup.exe)** · [发行说明与 SHA-256](https://github.com/ManYmf/RelayPilot/releases/tag/v2.5.17) · [使用说明](./desktop/使用说明.md)
+**[下载 RelayPilot 2.6.0 正式版 · Windows x64](https://github.com/ManYmf/RelayPilot/releases/download/v2.6.0/RelayPilot_2.6.0_x64-setup.exe)** · [发行说明与 SHA-256](https://github.com/ManYmf/RelayPilot/releases/tag/v2.6.0) · [使用说明](./desktop/使用说明.md)
 
-RelayPilot 支持 Clash/Mihomo 订阅和 WireGuard 配置，可按规则分流、自动切换故障或变慢的节点，并按网站查看直连和代理用量。在「规则」中可以分别排除香港、澳门节点。
+RelayPilot 支持 Clash/Mihomo 订阅和 WireGuard 配置，可按规则分流、自动切换故障或变慢的节点，并按网站查看直连和代理用量。在「规则」中可以分别排除香港、澳门节点；开启 TUN 时，可在「虚拟网卡模式」中指定直连放行应用。
 
 从 2.5.13 或双机预览版升级，请先备份配置，从托盘退出旧版，再运行上方安装包。2.5.16 开始默认在启动后检查正式版，在后台下载并核验更新。下次完整启动时自动安装，Windows 可能要求管理员确认。可在「设置 → RelayPilot 基础设置」中关闭自动更新，或点「检查更新」手动升级。
 

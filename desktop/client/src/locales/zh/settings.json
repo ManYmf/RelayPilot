@@ -509,12 +509,19 @@
         "device": "虚拟网卡名称",
         "autoRoute": "自动设置全局路由",
         "routeExcludeAddress": "排除自定义网段",
+        "bypassApps": "直连放行应用",
         "strictRoute": "严格路由",
         "autoDetectInterface": "自动选择流量出口接口",
         "dnsHijack": "DNS 劫持",
         "dnsMode": "DNS 模式",
         "mtu": "最大传输单元",
         "autoRedirect": "自动重定向"
+      },
+      "actions": {
+        "pickRunningApp": "从运行中应用选择...",
+        "refreshRunningApps": "刷新运行中应用",
+        "browseApp": "选择程序",
+        "browseFolder": "选择目录"
       },
       "tooltips": {
         "dnsHijack": "多个 DNS 服务器请使用 , 分隔",
@@ -524,7 +531,9 @@
       "messages": {
         "applied": "设置已应用",
         "invalidRouteExcludeAddress": "请输入有效的 CIDR 网段",
-        "routeExcludeAddressHint": "仅支持 IPv4/IPv6 CIDR，例如 192.168.0.0/16 或 fd00::/8"
+        "routeExcludeAddressHint": "仅支持 IPv4/IPv6 CIDR，例如 192.168.0.0/16 或 fd00::/8",
+        "bypassAppsHint": "开启 TUN 模式时，列表中的程序或软件目录将强制走本地直连（DIRECT），避免远程控制等应用被识别为海外访问",
+        "noRunningApps": "未检测到正在运行的桌面应用"
       }
     },
     "dns": {

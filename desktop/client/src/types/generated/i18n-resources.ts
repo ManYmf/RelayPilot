@@ -1439,10 +1439,17 @@ export interface TranslationResources {
           }
         }
         tun: {
+          actions: {
+            browseApp: string
+            browseFolder: string
+            pickRunningApp: string
+            refreshRunningApps: string
+          }
           fields: {
             autoDetectInterface: string
             autoRedirect: string
             autoRoute: string
+            bypassApps: string
             device: string
             dnsHijack: string
             dnsMode: string
@@ -1453,7 +1460,9 @@ export interface TranslationResources {
           }
           messages: {
             applied: string
+            bypassAppsHint: string
             invalidRouteExcludeAddress: string
+            noRunningApps: string
             routeExcludeAddressHint: string
           }
           title: string

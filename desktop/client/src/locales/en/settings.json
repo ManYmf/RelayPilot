@@ -509,12 +509,19 @@
         "device": "Device Name",
         "autoRoute": "Auto Route",
         "routeExcludeAddress": "Route Exclude Address",
+        "bypassApps": "Bypass Applications",
         "strictRoute": "Strict Route",
         "autoDetectInterface": "Auto Detect Interface",
         "dnsHijack": "DNS Hijack",
         "dnsMode": "DNS Mode",
         "mtu": "Max Transmission Unit",
         "autoRedirect": "Auto Redirect"
+      },
+      "actions": {
+        "pickRunningApp": "Select running app...",
+        "refreshRunningApps": "Refresh running apps",
+        "browseApp": "Browse App",
+        "browseFolder": "Browse Folder"
       },
       "tooltips": {
         "dnsHijack": "Please use , to separate multiple DNS servers",
@@ -524,7 +531,9 @@
       "messages": {
         "applied": "Settings Applied",
         "invalidRouteExcludeAddress": "Please enter a valid CIDR block",
-        "routeExcludeAddressHint": "Only IPv4/IPv6 CIDR is supported, such as 192.168.0.0/16 or fd00::/8"
+        "routeExcludeAddressHint": "Only IPv4/IPv6 CIDR is supported, such as 192.168.0.0/16 or fd00::/8",
+        "bypassAppsHint": "Selected executables or app folders route directly (DIRECT) when TUN mode is enabled",
+        "noRunningApps": "No running desktop apps detected"
       }
     },
     "dns": {

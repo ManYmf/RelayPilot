@@ -3,6 +3,7 @@ use smartstring::alias::String;
 
 pub mod site_usage;
 pub mod switch_history;
+pub mod tun_bypass;
 
 pub type CmdResult<T = ()> = Result<T, CommandFailure>;
 
