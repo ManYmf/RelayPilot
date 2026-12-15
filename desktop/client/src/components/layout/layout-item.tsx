@@ -33,14 +33,23 @@ export const LayoutItem = (props: Props) => {
     <ListItem
       ref={sortable?.ref}
       style={sortable?.style}
-      sx={{ py: 0.5, maxWidth: 250, mx: 'auto', padding: '4px 0px' }}
+      sx={{ py: 0.5, maxWidth: 250, mx: 'auto', padding: '1px 0px' }}
     >
       <ListItemButton
         ref={sortable?.handleRef}
         selected={!!match}
+        aria-current={match ? 'page' : undefined}
         sx={[
           {
             borderRadius: 2,
+            minHeight: 34,
+            '@media (max-height:920px)': {
+              minHeight: 30,
+              '& .MuiListItemText-root': { my: 0.15 },
+            },
+            paddingY: 0.2,
+            '& .MuiListItemIcon-root': { minWidth: 32 },
+            '& .MuiSvgIcon-root': { fontSize: 20 },
             marginLeft: 1.25,
             paddingLeft: 1,
             paddingRight: 1,
@@ -48,6 +57,7 @@ export const LayoutItem = (props: Props) => {
             cursor: 'pointer',
             '& .MuiListItemText-primary': {
               color: 'text.primary',
+              fontSize: 14,
               fontWeight: match ? 700 : 500,
             },
           },

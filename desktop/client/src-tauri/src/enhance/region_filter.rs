@@ -250,11 +250,11 @@ mod tests {
     #[test]
     fn removes_macau_nodes_from_choices_and_rewrites_their_routes() -> Result<()> {
         let mut config: Mapping = serde_yaml_ng::from_str(
-            r#"
+            r"
 proxies: [{name: '澳門 MO01', type: http}, {name: '日本', type: http}]
 proxy-groups: [{name: '手动', type: select, proxies: ['澳門 MO01', '日本']}]
 rules: ['MATCH,澳門 MO01']
-"#,
+",
         )?;
         apply(&mut config, false, true)?;
         assert_eq!(config["proxies"].as_sequence().unwrap().len(), 1);
@@ -269,7 +269,7 @@ rules: ['MATCH,澳門 MO01']
     #[test]
     fn filters_nodes_routes_and_global_without_changing_the_source() -> Result<()> {
         let source: Mapping = serde_yaml_ng::from_str(
-            r#"
+            r"
 proxies:
   - {name: '香港 A', type: socks5, server: localhost, port: 1234}
   - {name: Tokyo, type: socks5, server: localhost, port: 1234, dialer-proxy: '香港 A'}
@@ -279,7 +279,7 @@ proxy-groups:
   - {name: HK-only, type: fallback, proxies: ['香港 A']}
 rules: ['DOMAIN,test.invalid,Choice', 'IP-CIDR,127.0.0.0/8,香港 A,no-resolve', 'MATCH,HK-only']
 sub-rules: { nested: ['MATCH,香港 A'] }
-"#,
+",
         )?;
         let mut config = source.clone();
         apply(&mut config, true, false)?;
@@ -313,14 +313,14 @@ sub-rules: { nested: ['MATCH,香港 A'] }
     #[test]
     fn leaves_named_global_and_existing_provider_filters_in_place() -> Result<()> {
         let mut config: Mapping = serde_yaml_ng::from_str(
-            r#"
+            r"
 proxies: [{name: HK01, type: http}, {name: US01, type: http}]
 proxy-providers:
   remote: {type: file, path: nodes.yaml, exclude-filter: paid}
 proxy-groups:
   - {name: GLOBAL, type: select, proxies: [HK01, US01]}
   - {name: Dynamic, type: select, use: [remote], exclude-filter: test}
-"#,
+",
         )?;
         apply(&mut config, true, false)?;
         assert_eq!(config["proxies"].as_sequence().map(Vec::len), Some(1));
@@ -348,12 +348,12 @@ proxy-groups:
     #[test]
     fn avoids_direct_fallback_when_other_subscription_filters_empty_the_group() -> Result<()> {
         let mut config: Mapping = serde_yaml_ng::from_str(
-            r#"
+            r"
 proxies: [{name: HK01, type: http}, {name: Japan, type: http}]
 proxy-groups:
   - {name: Filtered, type: select, proxies: [HK01, Japan], exclude-filter: Japan, empty-fallback: DIRECT}
   - {name: Private, type: select, proxies: [HK01], empty-fallback: Japan}
-"#,
+",
         )?;
         apply(&mut config, true, false)?;
         assert_eq!(config["proxy-groups"][0]["empty-fallback"].as_str(), Some("REJECT"));
@@ -410,11 +410,11 @@ proxy-groups:
     #[test]
     fn uses_the_enabled_regions_for_nodes_and_dynamic_providers() -> Result<()> {
         let source: Mapping = serde_yaml_ng::from_str(
-            r#"
+            r"
 proxies: [{name: HK01, type: http}, {name: MO01, type: http}, {name: Tokyo, type: http}]
 proxy-providers: { remote: {type: file, path: nodes.yaml} }
 proxy-groups: [{name: Auto, type: select, use: [remote]}]
-"#,
+",
         )?;
         for (hk, mo) in [(false, false), (true, false), (false, true), (true, true)] {
             let mut config = source.clone();

@@ -1,5 +1,7 @@
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 
+import { expireDiagnosis } from '@/store/diagnostics'
+
 import {
   meshConfigure,
   meshControl,
@@ -39,12 +41,18 @@ export const runMeshSetup = (
 ) =>
   mutate(() => meshSetup(action, peerId, userOrCode), {
     id: 'relaypilot-mesh-setup',
+    onFulfilled: expireDiagnosis,
   })
 
 const options = { id: meshStatusKey, revalidate: [meshStatusKey] }
 
 export const controlMesh = (action: MeshAction, server: string | null = null) =>
-  mutate(() => meshControl(action, server), options)
+  mutate(() => meshControl(action, server), {
+    ...options,
+    onFulfilled: expireDiagnosis,
+    // The shared installer tracks the entire operation through verification.
+    task: action === 'install' ? undefined : 'meshControl',
+  })
 
 export const configureMesh = (
   enabled: boolean,
@@ -53,14 +61,19 @@ export const configureMesh = (
 ) =>
   mutate(() => meshConfigure(enabled, peerId, username), {
     ...options,
+    onFulfilled: expireDiagnosis,
+    task: 'meshConfigure',
     successNotice: 'shared.feedback.notifications.saved',
   })
 
 export const launchRemote = (kind: RemoteTool, peerId: string) =>
-  mutate(() => meshLaunch(kind, peerId), { id: meshStatusKey })
+  mutate(() => meshLaunch(kind, peerId), {
+    id: meshStatusKey,
+    task: 'meshLaunch',
+  })
 
 export const pingRemote = (peerId: string) =>
-  mutate(() => meshPing(peerId), options)
+  mutate(() => meshPing(peerId), { ...options, task: 'meshPing' })
 
 export const copyMeshIp = (ip: string) =>
   mutate(() => writeText(ip), {

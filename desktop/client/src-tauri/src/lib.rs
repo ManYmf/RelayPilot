@@ -2,7 +2,9 @@
 #![recursion_limit = "512"]
 
 mod campus;
+mod components;
 mod mesh;
+mod network;
 #[cfg(windows)]
 pub use mesh::admin_entry;
 mod cmd;

@@ -1,11 +1,13 @@
-import { Paper, ThemeProvider } from '@mui/material'
+import { LinearProgress, Paper, ThemeProvider } from '@mui/material'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useNavigate } from 'react-router'
 
 import { BaseErrorBoundary } from '@/components/base'
+import { SceneLayer } from '@/components/center/scene-layer'
+import { LaunchFeedback } from '@/components/center/workspace-launch'
 import { LayoutSidebar } from '@/components/layout/layout-sidebar'
 import { NoticeManager } from '@/components/layout/notice-manager'
 import { ServiceMigrationDialog } from '@/components/layout/service-migration-dialog'
@@ -77,7 +79,8 @@ const Layout = () => {
     [t, navigate],
   )
 
-  useEventBus(handleNotice)
+  const openScenes = useCallback(() => void navigate('/scenes'), [navigate])
+  useEventBus(handleNotice, openScenes)
   usePendingFailures()
 
   useEffect(() => {
@@ -108,6 +111,8 @@ const Layout = () => {
     <ThemeProvider theme={theme}>
       {/* 左侧底部窗口控制按钮 */}
       <NoticeManager position={verge?.notice_position} />
+      <SceneLayer />
+      <LaunchFeedback />
       <ServiceMigrationDialog />
       <SysproxyPrivilegeDialog />
       <div
@@ -166,7 +171,9 @@ const Layout = () => {
             <div className="the-bar"></div>
             <div className="the-content">
               <BaseErrorBoundary>
-                <Outlet />
+                <Suspense fallback={<LinearProgress />}>
+                  <Outlet />
+                </Suspense>
               </BaseErrorBoundary>
             </div>
           </div>

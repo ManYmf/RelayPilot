@@ -18,6 +18,12 @@ pub async fn get_verge_config() -> CmdResult<SharedDraft<IVerge>> {
 #[tauri::command]
 #[specta::specta]
 pub async fn patch_verge_config(payload: IVerge) -> CmdResult {
+    if payload.relay_strategy.is_some_and(|strategy| !strategy.valid()) {
+        return Err("Invalid strategy weights".into());
+    }
+    if payload.relay_visual_rules.is_some() {
+        return Err("Save routing rules from the active profile editor.".into());
+    }
     let operation = system_proxy_operation(&payload);
     let result = match operation {
         Some(operation) => notification::asking_for(operation, Box::pin(feat::patch_verge(&payload, false))).await,

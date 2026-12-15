@@ -8,12 +8,65 @@ export const commands = {
   /**  获取应用的运行时间（毫秒） */
   getAppUptime: () => __TAURI_INVOKE<number>('get_app_uptime'),
   exportDiagnosticInfo: () => __TAURI_INVOKE<null>('export_diagnostic_info'),
+  getExternalComponents: () =>
+    __TAURI_INVOKE<ExternalComponent[]>('get_external_components'),
+  manageExternalComponent: (
+    id: ExternalComponentId,
+    action: ComponentAction,
+    localPackage: boolean | null,
+  ) =>
+    __TAURI_INVOKE<ComponentOutcome>('manage_external_component', {
+      id,
+      action,
+      localPackage,
+    }),
+  checkComponentUpdates: () =>
+    __TAURI_INVOKE<ComponentUpdates>('check_component_updates'),
+  checkWindowsSshUpdates: () =>
+    __TAURI_INVOKE<WindowsSshUpdates>('check_windows_ssh_updates'),
   getCampusStatus: () => __TAURI_INVOKE<CampusStatus>('get_campus_status'),
   openCampusClient: () => __TAURI_INVOKE<CampusStatus>('open_campus_client'),
   setCampusEnabled: (enabled: boolean) =>
     __TAURI_INVOKE<CampusStatus>('set_campus_enabled', { enabled }),
-  getCampusRoute: () => __TAURI_INVOKE<CampusRoute>('get_campus_route'),
-  meshSnapshot: () => __TAURI_INVOKE<MeshSnapshot>('mesh_snapshot'),
+  getCampusRoute: (refresh: boolean | null) =>
+    __TAURI_INVOKE<CampusRoute>('get_campus_route', { refresh }),
+  getNetworkOverview: () =>
+    __TAURI_INVOKE<NetworkOverview>('get_network_overview'),
+  takeSceneRequest: () => __TAURI_INVOKE<boolean>('take_scene_request'),
+  getNetworkControls: (includeMesh: boolean) =>
+    __TAURI_INVOKE<NetworkControls>('get_network_controls', { includeMesh }),
+  applyNetworkChange: (expected: NetworkControls, change: NetworkChange) =>
+    __TAURI_INVOKE<ChangeStatus>('apply_network_change', { expected, change }),
+  previewVisualRoutes: (
+    rules: VisualRoute[],
+    probe: {
+      kind: MatchKind
+      value: string
+    } | null,
+  ) => __TAURI_INVOKE<RoutePreview>('preview_visual_routes', { rules, probe }),
+  saveVisualRoutes: (
+    profile: string,
+    expected: VisualRoute[],
+    rules: VisualRoute[],
+  ) => __TAURI_INVOKE<null>('save_visual_routes', { profile, expected, rules }),
+  diagnoseDns: (host: string) =>
+    __TAURI_INVOKE<DnsCheck>('diagnose_dns', { host }),
+  networkContext: (networks: boolean, editor: boolean) =>
+    __TAURI_INVOKE<NetworkContext>('network_context', { networks, editor }),
+  openRemoteProject: (
+    peerId: string,
+    identity: string,
+    tool: string,
+    folder: string | null,
+  ) =>
+    __TAURI_INVOKE<null>('open_remote_project', {
+      peerId,
+      identity,
+      tool,
+      folder,
+    }),
+  meshSnapshot: (refresh: boolean | null) =>
+    __TAURI_INVOKE<MeshSnapshot>('mesh_snapshot', { refresh }),
   meshConfigure: (enabled: boolean, peerId: string | null, username: string) =>
     __TAURI_INVOKE<null>('mesh_configure', { enabled, peerId, username }),
   meshControl: (action: string, server: string | null) =>
@@ -291,6 +344,14 @@ export type CampusStatus = {
   stage: CampusStage
 }
 
+export type ChangeStatus =
+  | 'applied'
+  | 'busy'
+  | 'outdated'
+  | 'blocked'
+  | 'restored'
+  | 'review'
+
 export type ClashInfo = {
   /**  clash core port */
   mixed_port: number
@@ -327,6 +388,24 @@ export type CommandFailure_Serialize = {
   operation?: FailedOperation | null
 }
 
+export type ComponentAction = 'install' | 'update' | 'uninstall'
+
+export type ComponentOutcome =
+  | 'completed'
+  | 'restartRequired'
+  | 'cancelled'
+  | 'openedSettings'
+  | 'upToDate'
+
+export type ComponentState = 'installed' | 'missing' | 'partial' | 'unknown'
+
+export type ComponentUpdates = {
+  tailscale: string | null
+  code: string | null
+  campus: string | null
+  extension: string | null
+}
+
 /**  Why the Core is not running, kept until a Core starts again. */
 export type CoreFailure =
   | { kind: 'startFailed'; detail: string }
@@ -340,6 +419,12 @@ export type CoreUpgradeReport = {
 export type DelayHistory = {
   time: string
   delay: number
+}
+
+export type DnsCheck = {
+  ipv4: boolean
+  ipv6: boolean
+  elapsedMs: number
 }
 
 export type DnsOverrideOutcome =
@@ -361,6 +446,22 @@ export type DownloadEvent =
       }
     }
   | { event: 'Finished' }
+
+export type ExternalComponent = {
+  id: ExternalComponentId
+  state: ComponentState
+  version: string | null
+  running: boolean | null
+  standalone: boolean
+}
+
+export type ExternalComponentId =
+  | 'tailscale'
+  | 'campus'
+  | 'sshClient'
+  | 'sshServer'
+  | 'code'
+  | 'extension'
 
 /**  Operation associated with a pending failure. */
 export type FailedOperation =
@@ -467,6 +568,8 @@ export type IVerge_Deserialize = {
   enable_builtin_enhanced?: boolean | null
   relay_exclude_hong_kong?: boolean | null
   relay_exclude_macau?: boolean | null
+  relay_strategy?: LineStrategy | null
+  relay_visual_rules?: { [key in string]: VisualRoute[] } | null
   proxy_layout_column?: number | null
   test_list?: IVergeTestItem[] | null
   /**  0: 不清理; 1: 1天；2: 7天; 3: 30天; 4: 90天 */
@@ -560,6 +663,8 @@ export type IVerge_Serialize = {
   enable_builtin_enhanced: boolean | null
   relay_exclude_hong_kong: boolean | null
   relay_exclude_macau: boolean | null
+  relay_strategy?: LineStrategy | null
+  relay_visual_rules?: { [key in string]: VisualRoute[] } | null
   proxy_layout_column: number | null
   test_list: IVergeTestItem[] | null
   /**  0: 不清理; 1: 1天；2: 7天; 3: 30天; 4: 90天 */
@@ -616,6 +721,28 @@ export type JsonValue =
   | JsonValue[]
   | { [key in string]: JsonValue }
 
+export type LineQuality = {
+  medianMs: number | null
+  jitterMs: number | null
+  failureRate: number | null
+  cost: number | null
+  samples: number
+}
+
+export type LineStrategy =
+  | 'balanced'
+  | 'stable'
+  | 'latency'
+  | 'jitter'
+  | 'economy'
+  | {
+      custom: {
+        latency: number
+        jitter: number
+        failures: number
+      }
+    }
+
 export type ListenerProbe = {
   address: string
   transports: ListenerTransport[]
@@ -636,6 +763,8 @@ export type LocalBackupFile = {
   content_length: number
 }
 
+export type MatchKind = 'domain' | 'suffix' | 'process' | 'network'
+
 export type MeshDevice = {
   id: string
   name: string
@@ -644,6 +773,15 @@ export type MeshDevice = {
   online: boolean
   path: string
 }
+
+export type MeshLink =
+  | 'connected'
+  | 'stopped'
+  | 'conflict'
+  | 'missing'
+  | 'login'
+  | 'busy'
+  | 'unavailable'
 
 export type MeshSetupPhase =
   | 'preflight'
@@ -669,6 +807,7 @@ export type MeshSetupStatus = {
 }
 
 export type MeshSnapshot = {
+  identity: string
   state: string
   local: MeshDevice | null
   peers: MeshDevice[]
@@ -689,10 +828,52 @@ export type MeshSnapshot = {
   updatedAt: number | null
 }
 
+export type NetworkChange = {
+  proxy: boolean | null
+  tun: boolean | null
+  mode: RoutingMode | null
+  strategy: LineStrategy | null
+  campusAuto: boolean | null
+  mesh: boolean | null
+}
+
+export type NetworkContext = {
+  names: string[]
+  codeOpen: boolean
+}
+
+export type NetworkControls = {
+  profile: string | null
+  smartGroup: boolean
+  proxy: boolean
+  owner: RelayProxyOwner
+  tun: boolean
+  coreReady: boolean
+  tunReady: boolean
+  mode: RoutingMode | null
+  strategy: LineStrategy
+  campusAuto: boolean
+  campusInstalled: boolean
+  mesh: MeshLink | null
+  meshScope: string | null
+}
+
 export type NetworkInterfaceView = {
   name: string
   addr: InterfaceAddress[]
   mac_addr: string | null
+}
+
+export type NetworkOverview = {
+  campusEnabled: boolean
+  campus: CampusRoute | null
+  meshEnabled: boolean
+  meshState: string | null
+  meshRoute: string | null
+  meshOnline: number | null
+  meshObservedAt: number | null
+  campusObservedAt: number | null
+  observedAt: number | null
 }
 
 export type NoticeStatus =
@@ -1067,6 +1248,9 @@ export type ProxyViewV1_Serialize = {
 export type RelayMonitorStage = 'idle' | 'waiting' | 'monitoring'
 
 export type RelayMonitorStatus = {
+  strategy: LineStrategy
+  quality: LineQuality | null
+  surveySeconds: number | null
   profileUid: string | null
   group: string | null
   stage: RelayMonitorStage
@@ -1079,6 +1263,20 @@ export type RelayProxyOwner =
   | 'other'
   | 'disabled'
   | 'unknown'
+
+export type RouteIssue = 'invalid' | 'duplicate' | 'limit' | 'probe'
+
+export type RoutePreview = {
+  issue: RouteIssue | null
+  index: number | null
+}
+
+export type RouteProbe = {
+  kind: MatchKind
+  value: string
+}
+
+export type RoutingMode = 'rule' | 'global' | 'direct'
 
 export type RunStateView = {
   mode: RunningMode
@@ -1146,6 +1344,8 @@ export type SiteUsageRow = {
   proxy_up: number | null
   proxy_down: number | null
 }
+
+export type SshUpdateStatus = 'available' | 'notListed' | 'unavailable'
 
 export type SwitchEvent = {
   profile: string
@@ -1225,12 +1425,25 @@ export type VergeEventPayloads = {
   'profile-update-started': ProfileUpdatePayload
   'profile-update-completed': ProfileUpdatePayload
   'verge://run-state-changed': RunStateView
+  'relay://scenes': null
   'verge://pending-failures-changed': null
+}
+
+export type VisualRoute = {
+  kind: MatchKind
+  value: string
+  target: string
+  enabled: boolean
 }
 
 export type WebDavFile = {
   href: string
   last_modified: string
+}
+
+export type WindowsSshUpdates = {
+  sshClient: SshUpdateStatus
+  sshServer: SshUpdateStatus
 }
 
 export type YamlMapping = { [key in string]: JsonValue }

@@ -56,7 +56,10 @@ async fn resolve_setup() {
     logging!(info, Type::ClashVergeRev, "Version: {}", env!("CARGO_PKG_VERSION"));
 
     #[cfg(windows)]
-    if let Err(error) = crate::core::SilentUpdater::global().apply_pending(Handle::app_handle()).await {
+    if let Err(error) = crate::core::SilentUpdater::global()
+        .apply_pending(Handle::app_handle())
+        .await
+    {
         logging!(warn, Type::Setup, "Update skipped, starting normally: {error:#}");
     }
 
@@ -176,6 +179,13 @@ async fn init_auto_backup() {
     logging_error!(Type::Setup, AutoBackupManager::global().init().await);
 }
 
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::unused_async,
+        reason = "Joined at startup on all platforms, with cached installs awaited only outside Windows"
+    )
+)]
 async fn init_silent_updater() {
     use crate::core::SilentUpdater;
     use crate::core::handle::Handle;

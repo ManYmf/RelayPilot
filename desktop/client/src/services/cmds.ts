@@ -550,6 +550,19 @@ export async function checkMediaUnlockItem(name: string) {
   return commands.checkMediaUnlockItem(name)
 }
 
+export const getExternalComponents = commands.getExternalComponents
+export const checkComponentUpdates = commands.checkComponentUpdates
+export const checkWindowsSshUpdates = commands.checkWindowsSshUpdates
+export const manageExternalComponent = commands.manageExternalComponent
+export const getNetworkControls = commands.getNetworkControls
+export const applyNetworkChange = commands.applyNetworkChange
+export const takeSceneRequest = commands.takeSceneRequest
+export const networkContext = commands.networkContext
+export const diagnoseDns = commands.diagnoseDns
+export const previewVisualRoutes = commands.previewVisualRoutes
+export const saveVisualRoutes = commands.saveVisualRoutes
+export const openRemoteProject = commands.openRemoteProject
+export const getNetworkOverview = commands.getNetworkOverview
 export const getCampusStatus = commands.getCampusStatus
 export const getCampusRoute = commands.getCampusRoute
 export const openCampusClient = commands.openCampusClient

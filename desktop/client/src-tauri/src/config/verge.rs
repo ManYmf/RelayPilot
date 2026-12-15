@@ -146,6 +146,12 @@ pub struct IVerge {
 
     pub relay_exclude_macau: Option<bool>,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay_strategy: Option<crate::network::control::LineStrategy>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay_visual_rules: Option<crate::network::visual::ProfileRules>,
+
     pub proxy_layout_column: Option<u8>,
 
     pub test_list: Option<Vec<IVergeTestItem>>,
@@ -516,6 +522,8 @@ impl IVerge {
         patch!(enable_builtin_enhanced);
         patch!(relay_exclude_hong_kong);
         patch!(relay_exclude_macau);
+        patch!(relay_strategy);
+        patch!(relay_visual_rules);
         patch!(proxy_layout_column);
         patch!(test_list);
         patch!(auto_log_clean);

@@ -156,7 +156,7 @@ pub(crate) async fn install_profile(mut item: PrfItem, activate: Option<bool>) -
                 files.push(RevisionFile::create(&directory, name, &data).await?);
                 candidate.items.get_or_insert_with(Vec::new).push(entry);
             }
-            if activate.unwrap_or(original.current.is_none()) {
+            if activate.unwrap_or_else(|| original.current.is_none()) {
                 candidate.current = Some(uid.clone());
             }
             let guard = validate_and_commit(&candidate, &original, std::slice::from_ref(&uid))

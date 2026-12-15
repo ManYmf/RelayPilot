@@ -6,8 +6,12 @@ use tokio::sync::MutexGuard;
 
 pub async fn patch_clash(patch: &Mapping) -> Result<()> {
     let config_write = Config::try_lock_config_write()?;
+    apply_clash_patch_locked(&config_write, patch).await
+}
+
+pub(crate) async fn apply_clash_patch_locked(config_write: &MutexGuard<'_, ()>, patch: &Mapping) -> Result<()> {
     super::executor::apply(
-        &config_write,
+        config_write,
         super::executor::Patch::Clash(patch),
         super::effects::clash_effects(patch),
     )
@@ -33,7 +37,7 @@ pub(super) async fn apply_verge_patch(patch: &IVerge, not_save_file: bool) -> Re
 
 /// Apply a patch with the shared configuration write lock already held.
 /// Callers must pass the guard returned by [`Config::lock_config_write`].
-pub(super) async fn apply_verge_patch_locked(
+pub(crate) async fn apply_verge_patch_locked(
     _config_write: &MutexGuard<'_, ()>,
     patch: &IVerge,
     not_save_file: bool,

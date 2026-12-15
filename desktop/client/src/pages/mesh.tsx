@@ -32,7 +32,10 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BasePage, Switch } from '@/components/base'
-import { NetworkDownloads } from '@/components/shared/network-downloads'
+import { ComponentManagerLink } from '@/components/shared/component-manager-link'
+import { TailscaleInstallDialog } from '@/components/shared/tailscale-install-dialog'
+import { useNetworkObservation } from '@/hooks/use-network'
+import { useTunStatus } from '@/hooks/use-system-state'
 import type { MeshDevice, MeshSnapshot } from '@/services/bindings'
 import {
   type MeshAction,
@@ -45,7 +48,7 @@ import {
   meshStatusKey,
   pingRemote,
 } from '@/services/mesh'
-import { useQuery } from '@/services/query-client'
+import { meshState } from '@/utils/network-status'
 
 import { ManagedSsh, MeshSetupDialog } from './mesh-setup'
 import { useMeshSetup } from './use-mesh-setup'
@@ -413,7 +416,8 @@ function Peers({
 
 function Diagnostics({ snapshot }: { snapshot: MeshSnapshot }) {
   const { t, i18n } = useTranslation()
-  const { campus, route, sshServer, tun, updatedAt, exclusions, diagnostics } =
+  const tun = useTunStatus()
+  const { campus, route, sshServer, updatedAt, exclusions, diagnostics } =
     snapshot
   const unknown = t('connections.mesh.unknown')
   const checks = [
@@ -426,8 +430,8 @@ function Diagnostics({ snapshot }: { snapshot: MeshSnapshot }) {
     ],
     [
       t('connections.mesh.tun'),
-      t(tun ? 'shared.statuses.enabled' : 'shared.statuses.disabled'),
-      false,
+      t(`home.relay.tun.${tun}`),
+      tun === 'unavailable' || tun === 'offline',
     ],
     [
       t('connections.mesh.campus'),
@@ -532,7 +536,8 @@ function ControlPanel({
   const [busy, setBusy] = useState(false)
   const [dialog, setDialog] = useState<ControlDialog | null>(null)
   const [server, setServer] = useState('')
-  const { local, state } = snapshot
+  const { local } = snapshot
+  const state = meshState(snapshot.state)
   const run = async (action: MeshAction) => {
     setBusy(true)
     try {
@@ -563,14 +568,9 @@ function ControlPanel({
               ? 'disconnect'
               : null
   const message =
-    state === 'missing' ||
-    state === 'login' ||
-    state === 'stopped' ||
-    state === 'running' ||
-    state === 'offline' ||
-    state === 'starting'
-      ? t(`connections.mesh.state.${state}`)
-      : t('connections.mesh.unknown')
+    state === 'unknown'
+      ? t('connections.mesh.unknown')
+      : t(`connections.mesh.state.${state}`)
   const close = () => {
     setDialog(null)
     setServer('')
@@ -659,84 +659,84 @@ function ControlPanel({
           )}
         </Box>
       </Box>
-      {dialog && (
-        <Dialog maxWidth="xs" fullWidth open onClose={busy ? undefined : close}>
-          <DialogTitle>
-            {dialog === 'advanced'
-              ? t('connections.mesh.advanced')
-              : t(`connections.mesh.action.${dialog}`)}
-          </DialogTitle>
-          <DialogContent>
-            {dialog === 'advanced' ? (
-              <Stack spacing={1}>
-                {(['isolate', 'autostart', 'manual'] as const).map((action) => (
-                  <Button
-                    key={action}
-                    variant="outlined"
-                    disabled={stale}
-                    onClick={() => setDialog(action)}
-                  >
-                    {t(`connections.mesh.action.${action}`)}
-                  </Button>
-                ))}
-              </Stack>
-            ) : dialog === 'login' ? (
-              <Stack spacing={2.5}>
+      {dialog === 'install' ? (
+        <TailscaleInstallDialog disabled={stale} onClose={close} />
+      ) : (
+        dialog && (
+          <Dialog
+            maxWidth="xs"
+            fullWidth
+            open
+            onClose={busy ? undefined : close}
+          >
+            <DialogTitle>
+              {dialog === 'advanced'
+                ? t('connections.mesh.advanced')
+                : t(`connections.mesh.action.${dialog}`)}
+            </DialogTitle>
+            <DialogContent>
+              {dialog === 'advanced' ? (
+                <Stack spacing={1}>
+                  {(['isolate', 'autostart', 'manual'] as const).map(
+                    (action) => (
+                      <Button
+                        key={action}
+                        variant="outlined"
+                        disabled={stale}
+                        onClick={() => setDialog(action)}
+                      >
+                        {t(`connections.mesh.action.${action}`)}
+                      </Button>
+                    ),
+                  )}
+                </Stack>
+              ) : dialog === 'login' ? (
+                <Stack spacing={2.5}>
+                  <Typography variant="body2">
+                    {t('connections.mesh.loginHelp')}
+                  </Typography>
+                  <TextField
+                    label={t('connections.mesh.server')}
+                    value={server}
+                    disabled={busy}
+                    onChange={(event) => setServer(event.target.value)}
+                    size="small"
+                    type="url"
+                    autoComplete="off"
+                    placeholder="https://…"
+                  />
+                </Stack>
+              ) : (
                 <Typography variant="body2">
-                  {t('connections.mesh.loginHelp')}
-                </Typography>
-                <TextField
-                  label={t('connections.mesh.server')}
-                  value={server}
-                  disabled={busy}
-                  onChange={(event) => setServer(event.target.value)}
-                  size="small"
-                  type="url"
-                  autoComplete="off"
-                  placeholder="https://…"
-                />
-              </Stack>
-            ) : (
-              <Typography variant="body2">
-                {t(
-                  dialog === 'install'
-                    ? 'connections.mesh.confirmInstall'
-                    : dialog === 'isolate'
+                  {t(
+                    dialog === 'isolate'
                       ? 'connections.mesh.confirmIsolate'
                       : dialog === 'disconnect'
                         ? 'connections.mesh.confirmDisconnect'
                         : dialog === 'manual'
                           ? 'connections.mesh.confirmManual'
                           : 'connections.mesh.confirmAutostart',
-                )}
-              </Typography>
-            )}
-            {busy && (
-              <Stack spacing={1} sx={{ mt: 2 }} role="status">
-                <LinearProgress />
-                {dialog === 'install' && (
-                  <Typography variant="body2">
-                    {t('connections.mesh.installing')}
-                  </Typography>
-                )}
-              </Stack>
-            )}
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={close} disabled={busy}>
-              {t('shared.actions.cancel')}
-            </Button>
-            {dialog !== 'advanced' && (
-              <Button
-                disabled={busy || stale}
-                variant="contained"
-                onClick={() => void run(dialog)}
-              >
-                {t(`connections.mesh.action.${dialog}`)}
+                  )}
+                </Typography>
+              )}
+              {busy && <LinearProgress sx={{ mt: 2 }} />}
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={close} disabled={busy}>
+                {t('shared.actions.cancel')}
               </Button>
-            )}
-          </DialogActions>
-        </Dialog>
+              {dialog !== 'advanced' && (
+                <Button
+                  disabled={busy || stale}
+                  variant="contained"
+                  onClick={() => void run(dialog)}
+                >
+                  {t(`connections.mesh.action.${dialog}`)}
+                </Button>
+              )}
+            </DialogActions>
+          </Dialog>
+        )
       )}
     </Box>
   )
@@ -745,21 +745,19 @@ function ControlPanel({
 export default function MeshPage() {
   const { t } = useTranslation()
   const setup = useMeshSetup()
-  const { data, error, refetch, isFetching } = useQuery({
-    queryKey: meshStatusKey,
-    queryFn: getMeshSnapshot,
-    refetchInterval: 5000,
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: true,
-    retry: 1,
-  })
+  const { data, error, refetch, isFetching } = useNetworkObservation(
+    meshStatusKey,
+    getMeshSnapshot,
+  )
   return (
     <BasePage
       title={t('layout.components.navigation.tabs.mesh')}
       contentStyle={{ padding: 16 }}
       header={
         <Box sx={row}>
-          <NetworkDownloads />
+          <ComponentManagerLink
+            disabled={setup.inProgress || setup.busy || !!setup.request}
+          />
           <Button
             size="small"
             startIcon={<RefreshRounded />}

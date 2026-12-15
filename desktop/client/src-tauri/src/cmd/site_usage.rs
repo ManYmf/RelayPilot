@@ -36,18 +36,18 @@ pub struct SiteUsagePage {
 
 #[cfg(windows)]
 mod windows {
-    use super::*;
+    use super::SiteUsagePage;
     use crate::{
         core::{CoreManager, manager::RunningMode},
         utils::dirs,
     };
-    use anyhow::{Context, Result, anyhow, bail};
+    use anyhow::{Context as _, Result, anyhow, bail};
     use serde_json::{Value, json};
     use std::{process::Stdio, sync::Once, time::Duration};
     use tokio::{
-        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+        io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader},
         process::{Child, ChildStdin, ChildStdout, Command},
-        sync::Mutex,
+        sync::{Mutex, Notify},
         time::{sleep, timeout},
     };
 
@@ -98,6 +98,16 @@ mod windows {
 
     static WORKER: Mutex<Option<Worker>> = Mutex::const_new(None);
     static STATUS: parking_lot::Mutex<&str> = parking_lot::Mutex::new("offline");
+    static WAKE: Notify = Notify::const_new();
+
+    fn running() -> bool {
+        !matches!(*CoreManager::global().get_running_mode(), RunningMode::NotRunning)
+    }
+
+    pub fn wake() {
+        // The single sampler may still be between the mode check and its wait.
+        WAKE.notify_one();
+    }
 
     async fn rpc(req: Value) -> Result<Value> {
         let mut slot = WORKER.lock().await;
@@ -109,6 +119,10 @@ mod windows {
         // private child and discard its stream before the next request.
         let result = timeout(Duration::from_secs(8), worker.call(&req)).await??;
         *slot = Some(worker);
+        drop(slot);
+        if !running() {
+            wake();
+        }
         Ok(result)
     }
 
@@ -130,11 +144,29 @@ mod windows {
         result.map(|_| ())
     }
 
+    async fn idle() {
+        *STATUS.lock() = "offline";
+        // Offline history refreshes every five seconds and shares this worker.
+        let has_worker = WORKER.lock().await.is_some();
+        if !has_worker {
+            WAKE.notified().await;
+        } else if timeout(Duration::from_secs(15), WAKE.notified()).await.is_err()
+            && let Ok(mut slot) = WORKER.try_lock()
+            && !running()
+        {
+            *slot = None;
+        }
+    }
+
     pub fn start() {
         static STARTED: Once = Once::new();
         STARTED.call_once(|| {
             crate::process::AsyncHandler::spawn(|| async {
                 loop {
+                    if !running() {
+                        idle().await;
+                        continue;
+                    }
                     let _ = sample().await;
                     sleep(Duration::from_secs(1)).await;
                 }
@@ -161,7 +193,7 @@ mod windows {
 }
 
 #[cfg(windows)]
-pub use windows::{drain, start};
+pub use windows::{drain, start, wake};
 
 #[tauri::command]
 #[specta::specta]

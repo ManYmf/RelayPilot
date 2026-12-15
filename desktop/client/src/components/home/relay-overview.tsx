@@ -10,9 +10,8 @@ import { useNavigate } from 'react-router'
 
 import { useProfiles } from '@/hooks/use-profiles'
 import { useSystemProxyState } from '@/hooks/use-system-proxy-state'
-import { useSystemState } from '@/hooks/use-system-state'
+import { useSystemState, useTunStatus } from '@/hooks/use-system-state'
 import { useTrafficData } from '@/hooks/use-traffic-data'
-import { useVerge } from '@/hooks/use-verge'
 import { useVisibility } from '@/hooks/use-visibility'
 import {
   useClashConfigData,
@@ -24,21 +23,24 @@ import { showNotice } from '@/services/notice-service'
 import { useQuery } from '@/services/query-client'
 import parseTraffic from '@/utils/parse-traffic'
 import { smartRoutePath } from '@/utils/relay-group-route'
+import { strategyId } from '@/utils/scene-plan'
 
-export function RelayOverview() {
+import { NetworkShortcuts, type NetworkPins } from './network-shortcuts'
+import { ScenePicker } from './scene-picker'
+
+export function RelayOverview(pins: NetworkPins) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { current, profiles } = useProfiles()
   const { toggleSystemProxy } = useSystemProxyState()
-  const { verge } = useVerge()
-  const { runState, isLoading, isTunModeAvailable } = useSystemState()
+  const { runState, isLoading } = useSystemState()
+  const tun = useTunStatus()
   const visible = useVisibility()
   const {
     response: { data: traffic },
   } = useTrafficData({ enabled: visible })
   const [pending, setPending] = useState(false)
   const ready = !isLoading && runState.mode !== 'NotRunning'
-  const tun = !!verge?.enable_tun_mode && isTunModeAvailable && ready
   const {
     data: observed,
     error: ownerError,
@@ -112,29 +114,66 @@ export function RelayOverview() {
     <Box
       component="section"
       className="relay-overview"
-      aria-label={t('home.relay.overview')}
+      aria-label={t('layout.components.navigation.tabs.proxies')}
     >
-      <Box className="relay-overview__main">
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 1,
+          px: 2.5,
+          pt: 1.75,
+        }}
+      >
+        <Typography
+          variant="body2"
+          sx={{ fontWeight: 650, letterSpacing: '0.03em', color: '#cef5e2' }}
+        >
+          {t('center.home.net')}
+        </Typography>
+        <ScenePicker />
+      </Stack>
+      <Box className="relay-overview__main" sx={{ pt: 0.75, pb: 2 }}>
         <Box className="relay-overview__copy">
           <Typography component="div" className="relay-overview__label">
             <span
               className={
-                merged || tun ? 'relay-dot relay-dot--live' : 'relay-dot'
+                (merged && ready) || tun === 'enabled'
+                  ? 'relay-dot relay-dot--live'
+                  : 'relay-dot'
               }
             />
-            {t('home.relay.overview')}
+            {t('layout.components.navigation.tabs.proxies')}
+            <span className={`relay-overview__tun relay-overview__tun--${tun}`}>
+              TUN · {t(`home.relay.tun.${tun}`)}
+            </span>
           </Typography>
           <Typography
             component="h2"
             className="relay-overview__title"
             aria-live="polite"
           >
-            {t(`home.relay.owner.${owner ?? 'checking'}`)}
+            {merged
+              ? t(
+                  ready
+                    ? 'center.home.active'
+                    : isLoading
+                      ? 'home.relay.owner.checking'
+                      : 'center.home.down',
+                )
+              : t(`home.relay.owner.${owner ?? 'checking'}`)}
           </Typography>
           <Typography component="div" className="relay-overview__profile">
             {current?.name || t('home.relay.noProfile')}
-            {tun && ` · ${t('home.relay.state.tun')}`}
-            {!isLoading && !ready && ` · ${t('home.relay.state.offline')}`}
+            {monitoring &&
+              monitor.quality?.medianMs != null &&
+              ' · ' + monitor.quality.medianMs + ' ms'}
+            {!isLoading &&
+              !ready &&
+              tun !== 'offline' &&
+              ` · ${t('home.relay.state.offline')}`}
           </Typography>
         </Box>
         <Button
@@ -144,6 +183,7 @@ export function RelayOverview() {
           onClick={changeProxy}
           disabled={
             pending ||
+            (!needsProfile && owner !== 'disabled' && !merged) ||
             (!needsProfile && (!owner || (!merged && (!ready || !hasProfile))))
           }
         >
@@ -158,6 +198,7 @@ export function RelayOverview() {
           )}
         </Button>
       </Box>
+      <NetworkShortcuts {...pins} visible={visible} />
       <Box className="relay-overview__smart">
         <Box sx={{ flex: '1 1 180px', minWidth: 0, overflowWrap: 'anywhere' }}>
           <strong>{t('proxies.page.smartGroup.title')}</strong>
@@ -171,14 +212,22 @@ export function RelayOverview() {
           </span>
           {smartGroup && (
             <div className="relay-overview__path">
+              {monitoring &&
+                monitor.strategy &&
+                t(`center.strategy.${strategyId(monitor.strategy)}`) + ' · '}
               {t(`home.relay.path.${route}`)}
             </div>
           )}
         </Box>
         {current && (
-          <Button size="small" onClick={() => navigate('/proxies')}>
-            {t('home.relay.manage')}
-          </Button>
+          <Stack direction="row">
+            <Button size="small" onClick={() => navigate('/strategy')}>
+              {t('center.field.strategy')}
+            </Button>
+            <Button size="small" onClick={() => navigate('/proxies')}>
+              {t('home.relay.manage')}
+            </Button>
+          </Stack>
         )}
       </Box>
       <Box className="relay-overview__rates">

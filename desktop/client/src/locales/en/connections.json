@@ -13,7 +13,7 @@
     },
     "hint": {
       "checking": "Checking local installation folders and routes only.",
-      "missing": "For campus servers or library databases, select the Windows client download on the NJU portal. Return here after installing it.",
+      "missing": "Select aTrust in Components and confirm installation. Download it off campus or choose a local installer. Return here to open the client.",
       "inactive": "Open aTrust, choose browser sign-in and complete NJU authentication. Copy the server address below if prompted.",
       "connected": "Campus traffic is routed through aTrust. To disconnect, quit the client in aTrust.",
       "conflict": "The aTrust adapter is active but the campus route uses another adapter. Run diagnostics in aTrust, then refresh.",
@@ -25,6 +25,7 @@
     "opening": "Verifying and opening…",
     "opened": "Launch requested. Check your sign-in status in aTrust.",
     "download": "Open download page",
+    "install": "Install via Components",
     "address": "Server",
     "copy": "Copy address",
     "copied": "NJU VPN address copied",
@@ -37,20 +38,177 @@
     "auto": "Opens the client after two checks on the same off-campus network. Turning this off does not disconnect the VPN.",
     "customPath": "An aTrust adapter is present, but the app was not found in the default folders. Launch it from the Windows Start menu."
   },
+  "tasks": {
+    "view": "View in Tasks",
+    "hint": "Tasks continue when you leave this page. History is kept for this session only.",
+    "clear": "Clear finished tasks",
+    "empty": "No tasks yet",
+    "emptyHint": "Check for component updates, update a profile or manage your private network to see progress and results here.",
+    "noMatch": "No tasks match this filter",
+    "filter": {
+      "all": "All",
+      "active": "Active",
+      "attention": "Needs attention",
+      "finished": "Finished"
+    },
+    "duration": "Elapsed {{time}}",
+    "waiting": "Waiting {{time}}",
+    "kind": {
+      "check": "Check for component updates",
+      "refresh": "Refresh local components",
+      "install": "Install",
+      "update": "Update",
+      "uninstall": "Uninstall",
+      "meshControl": "Submit network action",
+      "meshSetup": "SSH setup and pairing",
+      "meshPing": "Test device connectivity",
+      "meshConfigure": "Save network settings",
+      "meshLaunch": "Launch remote tool",
+      "campusLaunch": "Request aTrust launch",
+      "campusConfigure": "Save campus VPN settings",
+      "profileUpdate": "Update profile",
+      "profileImport": "Import profile",
+      "scenes": "Apply network scene",
+      "restore": "Restore network settings",
+      "rules": "Apply routing rules",
+      "workspace": "Open workspace",
+      "diagnostics": "Check network health"
+    },
+    "status": {
+      "confirming": "Awaiting review",
+      "queued": "Queued",
+      "running": "Running",
+      "completed": "Completed",
+      "restartRequired": "Restart required",
+      "cancelled": "Cancelled",
+      "openedSettings": "Settings opened",
+      "upToDate": "Up to date",
+      "unverified": "Unverified",
+      "partial": "Partial",
+      "failed": "Failed",
+      "busy": "Busy"
+    },
+    "detail": {
+      "confirming": "Open the private network page to compare the codes on both devices.",
+      "partial": "Some sources did not respond. Review the results in Components.",
+      "failed": "Check the current state on the source page before trying again.",
+      "busy": "The operation did not run. Try again later."
+    }
+  },
   "tools": {
-    "title": "Downloads",
-    "hint": "These links open official websites. NJU VPN works without the remote access tools.",
-    "campus": "NJU VPN client. Visit the portal off campus and select the Windows download.",
-    "tailscale": "Connect two devices. Install from Private network or the official website.",
-    "ssh": "Installed on demand during SSH pairing. See Microsoft’s guide if Windows is missing components.",
-    "code": "Optional editor for remote development.",
-    "extension": "Required to use VS Code over SSH.",
+    "summary": "{{count}} installed on this device",
+    "windowsOnly": "Local detection, installation and update checks are available on Windows. Use the official downloads and guides below.",
+    "hint": "Opening or refreshing this page only checks this device. Check for updates looks up component versions and applicable Windows updates without downloading packages.",
+    "sources": "If the NJU portal connection fails and DNS returns only virtual addresses, RelayPilot uses Alibaba Public DNS to resolve the portal and tries a direct connection. Windows Update manages OpenSSH downloads and installation. Remote - SSH uses the current user’s default VS Code profile.",
+    "scanning": "Checking this device…",
+    "failed": "Could not read local components. Refresh to try again.",
+    "editorRequired": "Install VS Code first to manage this extension.",
+    "standalone": "Private network manages this standalone service. Revoke access on the pairing page to remove it.",
+    "stopFirst": "Stop the SSH service and refresh before uninstalling.",
+    "customInstall": "For a custom installation, use the original installation method.",
+    "confirm": {
+      "editor": "WinGet will install VS Code for the current user. Check for a portable or custom copy first to avoid duplicate installations. Make sure WinGet is installed and watch for permission and license prompts.",
+      "editorChange": "WinGet must be installed and able to identify your VS Code installation. Manage portable or unregistered builds through the original installer. Remote sessions may be interrupted. Save your work and watch for permission and license prompts.",
+      "winget": "WinGet must be installed. Network connections and remote development sessions may be interrupted. Save your work and watch for permission and license prompts.",
+      "extension": "This manages Remote - SSH in the current user’s default profile. Use an installed Microsoft VS Code stable release and run RelayPilot as a standard user. You may need to reload the editor.",
+      "source": "Installer source",
+      "automatic": "Download from NJU",
+      "local": "Local installer",
+      "portal": "Download aTrust over HTTPS from the NJU VPN portal off campus. If the connection fails and DNS returns only virtual addresses, RelayPilot will look up the portal host with Alibaba Public DNS and try a direct connection.",
+      "package": "After you confirm, choose the official aTrust Windows installer (.exe) supplied by NJU on your device. This skips the portal download.",
+      "campusWizard": "RelayPilot verifies the publisher’s signature and product identity and skips the same or older versions. The vendor’s installer may interrupt your campus VPN. Review the license and Windows permission prompts yourself.",
+      "portalWait": "Processing the download, verification and installation. Watch for installer and Windows permission prompts…",
+      "localWait": "Choose your installer, wait for verification and follow the vendor’s prompts…",
+      "apps": "RelayPilot will launch the verified aTrust uninstaller. If it cannot verify one, Windows will open Installed apps. Uninstall aTrust there, then return and refresh.",
+      "sshClient": "This installs the shared Windows OpenSSH client feature. Windows may require administrator approval or a restart.",
+      "sshServer": "This installs the shared OpenSSH server. Windows will create and enable the default inbound SSH firewall rule, which may remain after removal. RelayPilot will leave the SSH service stopped.",
+      "windowsUpdate": "Windows Update will open. Check for applicable OpenSSH updates there and install them, then return and refresh.",
+      "removeSsh": "This removes the shared Windows OpenSSH client. Revoke pairing, close SSH and SFTP sessions and stop the SSH service first. Manage custom installations with the original installer.",
+      "removeServer": "This removes the shared Windows OpenSSH server. Its inbound firewall rule may remain. Revoke pairing, close sessions and stop the SSH service first. Manage custom services with the original installer.",
+      "removeShared": "Removing a shared component can affect other apps and users and interrupt active connections. Save your work first.",
+      "removeExtension": "Removing the extension may interrupt remote sessions in other VS Code windows.",
+      "wait": "Working… Check for prompts in other windows.",
+      "portalUpdate": "After you confirm, RelayPilot compares the NJU portal version with your installed copy and downloads only a newer release. If the versions cannot be compared, the update stops. Use an off-campus network or choose a local installer.",
+      "portalUpdateWait": "Checking versions. If a newer installer is available, RelayPilot will download and verify it. Watch for setup and Windows permission prompts…",
+      "extensionUpdate": "RelayPilot checks Remote - SSH in your default VS Code profile and downloads a newer stable version only if it is compatible with your editor. Run RelayPilot as a standard user. You may need to reload VS Code after the update."
+    },
+    "outcome": {
+      "completed": "Completed and verified on this device.",
+      "restartRequired": "Restart Windows, then refresh to verify the component.",
+      "cancelled": "Operation cancelled.",
+      "openedSettings": "Windows Settings opened. Complete the action there, then return and select Refresh.",
+      "upToDate": "No applicable update is available.",
+      "unverified": "Could not verify the expected change. Check this device and refresh."
+    },
+    "checking": "Checking…",
+    "check": "Check for updates",
+    "groups": {
+      "network": "Network access",
+      "terminal": "Remote terminal",
+      "editor": "Remote development"
+    },
+    "state": {
+      "installed": "Installed",
+      "missing": "Not detected",
+      "partial": "Incomplete",
+      "unknown": "Unknown"
+    },
+    "running": "Running",
+    "stopped": "Not running",
+    "noVersion": "Version unknown",
+    "name": {
+      "sshClient": "Windows OpenSSH client",
+      "sshServer": "Windows OpenSSH server",
+      "standalone": "OpenSSH server · Standalone"
+    },
+    "description": {
+      "tailscale": "Connect devices on a private network",
+      "campus": "Access NJU resources off campus",
+      "sshClient": "Connect to another device over SSH",
+      "sshServer": "Accept remote connections. Install during pairing.",
+      "code": "Optional editor for remote development",
+      "extension": "Connect to a remote host in VS Code"
+    },
+    "update": {
+      "available": "Update available · {{version}}",
+      "current": "Up to date",
+      "ahead": "Newer than stable {{version}}",
+      "unknown": "Latest stable release · {{version}}",
+      "unavailable": "Official version unavailable"
+    },
     "action": {
       "campus": "NJU portal",
-      "tailscale": "Get Tailscale",
+      "tailscale": "Download",
       "ssh": "Microsoft guide",
-      "code": "Get VS Code",
-      "extension": "Get extension"
+      "pair": "SSH pairing",
+      "code": "Download",
+      "extension": "Marketplace",
+      "install": "Install",
+      "update": "Update",
+      "uninstall": "Uninstall",
+      "installPackage": "Install from file",
+      "updatePackage": "Update from file",
+      "windowsUpdate": "Windows Update"
+    },
+    "campusUpdate": {
+      "available": "Update available from NJU · {{version}}",
+      "current": "Up to date with the NJU portal",
+      "ahead": "Newer than NJU portal version {{version}}",
+      "unknown": "NJU portal version · {{version}}",
+      "unavailable": "NJU portal version unavailable. Try again off campus."
+    },
+    "sshUpdate": {
+      "checking": "Checking Windows Update…",
+      "available": "Windows Update lists an applicable OpenSSH update",
+      "notListed": "No separate update listed. System updates may include OpenSSH changes.",
+      "unavailable": "Could not check OpenSSH updates. Check Windows Update directly."
+    },
+    "extensionUpdate": {
+      "available": "Compatible update available · {{version}}",
+      "current": "Latest compatible stable release installed",
+      "ahead": "Newer than compatible stable release {{version}}",
+      "unknown": "Compatible stable release · {{version}}",
+      "unavailable": "Could not find a compatible release. Check your connection or update VS Code."
     }
   },
   "mesh": {
@@ -129,7 +287,7 @@
       "stopped": "Stopped",
       "missing": "Not installed"
     },
-    "confirmInstall": "RelayPilot will download the official Tailscale installer, verify its signature and install the Windows service. Approve the administrator prompt, then sign both computers in to the same network.",
+    "confirmInstall": "The built-in installer uses Tailscale {{version}}. The official website may offer a newer release. RelayPilot will download the official installer, verify its signature and install the Windows service. Approve the administrator prompt, then sign both computers in to the same network.",
     "installing": "Downloading, verifying and installing Tailscale. Check for a Windows approval prompt.",
     "confirmIsolate": "Stop accepting DNS and subnet routes from Tailscale so the subscription proxy and NJU VPN can manage them. Connections that rely on Tailscale names or subnets may be interrupted.",
     "pairing": {

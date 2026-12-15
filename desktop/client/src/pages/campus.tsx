@@ -1,4 +1,5 @@
 import {
+  ArrowForwardRounded,
   ContentCopyRounded,
   LanguageRounded,
   OpenInNewRounded,
@@ -15,10 +16,12 @@ import {
 } from '@mui/material'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 
 import { BasePage } from '@/components/base'
 import { CampusSwitch } from '@/components/setting/mods/campus-switch'
-import { NetworkDownloads } from '@/components/shared/network-downloads'
+import { ComponentManagerLink } from '@/components/shared/component-manager-link'
+import { useNetworkObservation } from '@/hooks/use-network'
 import type { CampusRoute, CampusStatus } from '@/services/bindings'
 import {
   campusRouteKey,
@@ -31,6 +34,8 @@ import {
 import { campusPortal, openNetworkSite } from '@/services/network-tools'
 import { useQuery } from '@/services/query-client'
 import getSystem from '@/utils/get-system'
+
+import { navigationItems } from './_navigation-meta'
 
 const row = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }
 
@@ -48,6 +53,7 @@ function clientState(
 
 export default function CampusPage() {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const windows = getSystem() === 'windows'
   const [opening, setOpening] = useState(false)
   const client = useQuery({
@@ -56,15 +62,7 @@ export default function CampusPage() {
     enabled: windows,
     refetchOnWindowFocus: true,
   })
-  const network = useQuery({
-    queryKey: campusRouteKey,
-    queryFn: getCampusRoute,
-    enabled: windows,
-    refetchInterval: 15000,
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: true,
-    retry: 1,
-  })
+  const network = useNetworkObservation(campusRouteKey, getCampusRoute, windows)
   const status = client.error ? undefined : client.data
   const installed = !!status?.installed
   const state = !windows
@@ -78,7 +76,8 @@ export default function CampusPage() {
   }
   const openClient = async () => {
     if (!installed) {
-      openNetworkSite('campus')
+      if (windows) navigate(navigationItems.components.path)
+      else openNetworkSite('campus')
       return
     }
     setOpening(true)
@@ -96,7 +95,7 @@ export default function CampusPage() {
       contentStyle={{ padding: 16 }}
       header={
         <Box sx={row}>
-          <NetworkDownloads />
+          <ComponentManagerLink />
           {windows && (
             <Button
               size="small"
@@ -146,13 +145,23 @@ export default function CampusPage() {
                 sx={{ textTransform: 'none' }}
                 disabled={opening}
                 onClick={() => void openClient()}
-                endIcon={installed ? undefined : <OpenInNewRounded />}
+                endIcon={
+                  installed ? undefined : windows ? (
+                    <ArrowForwardRounded />
+                  ) : (
+                    <OpenInNewRounded />
+                  )
+                }
               >
                 {opening
                   ? t('connections.campus.opening')
                   : installed
                     ? t('connections.campus.launch')
-                    : t('connections.campus.download')}
+                    : t(
+                        windows
+                          ? 'connections.campus.install'
+                          : 'connections.campus.download',
+                      )}
               </Button>
             )}
           </Box>

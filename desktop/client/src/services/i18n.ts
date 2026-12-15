@@ -85,6 +85,7 @@ type LocaleModule = {
 const STARTUP_LANGUAGE_SECTIONS = [
   'layout',
   'home',
+  'center',
   'shared',
   'settings',
   'profiles',
@@ -116,7 +117,9 @@ const loadLanguageSections = async (
   try {
     const entries = await Promise.all(
       sections.map(async (section) => {
-        const loader = localeLoaders[language]?.[section]
+        const loader =
+          localeLoaders[language]?.[section] ??
+          (section === 'center' ? localeLoaders.en?.center : undefined)
         if (!loader) {
           throw new Error(
             `Locale loader not found for language "${language}" section "${section}"`,

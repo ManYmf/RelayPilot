@@ -1,4 +1,5 @@
-$ErrorActionPreference = 'Stop'
+if ($campusState -eq 'connected') { '{"state":"vpn"}'; return }
+if ($campusState -eq 'conflict') { '{"state":"conflict"}'; return }
 
 function Test-NjuEndpoint($DnsName, $Links) {
     foreach ($link in $Links) {
@@ -44,13 +45,6 @@ function Test-NjuEndpoint($DnsName, $Links) {
     }
     return $false
 }
-
-$vpnAdapters = @(Get-NetAdapter | Where-Object {
-    $_.Status -eq 'Up' -and $_.InterfaceDescription -in @('aTrust Tunnel', 'Sangfor aTrust VNIC')
-} | ForEach-Object ifIndex)
-$campusRoute = @(Find-NetRoute -RemoteIPAddress '202.119.32.7' -ErrorAction SilentlyContinue |
-    Where-Object { $_.DestinationPrefix -and $vpnAdapters -contains $_.InterfaceIndex })
-if ($campusRoute) { '{"state":"vpn"}'; return }
 
 $physical = @(Get-NetAdapter -Physical | Where-Object Status -eq Up | ForEach-Object ifIndex)
 $links = @(foreach ($v in @(4,6)) {

@@ -10,6 +10,7 @@ mod setup;
 #[cfg(windows)]
 pub use admin::admin_entry;
 
+use crate::network::{self, Sample, coordination::RuntimeRoutes};
 use crate::{
     cmd::{CmdResult, StringifyErr as _},
     config::Config,
@@ -19,10 +20,10 @@ use crate::{
 use client::{MeshDevice, Status};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
-use serde_yaml_ng::{Mapping, Value};
+use serde_yaml_ng::Mapping;
 use std::{
     path::PathBuf,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::{Mutex, Notify};
 
@@ -47,6 +48,31 @@ struct Credentials {
 }
 
 impl Preferences {
+    // No account identifiers, paths, or key material are stored in a workspace.
+    fn identity(&self) -> String {
+        use sha2::{Digest as _, Sha256};
+        if self.scope.is_empty() || self.peer_id.is_none() || self.local_id.is_none() {
+            return String::new();
+        }
+        let binding = (
+            &self.scope,
+            &self.local_id,
+            &self.peer_id,
+            &self.username,
+            self.credentials.as_ref().map(|c| &c.key_id),
+        );
+        let Ok(encoded) = serde_json::to_vec(&binding) else {
+            return String::new();
+        };
+        use std::fmt::Write as _;
+        Sha256::digest(encoded)
+            .iter()
+            .fold(String::with_capacity(64), |mut s, b| {
+                let _ = write!(s, "{b:02x}");
+                s
+            })
+    }
+
     fn path() -> anyhow::Result<PathBuf> {
         Ok(dirs::app_home_dir()?.join("mesh-pair.json"))
     }
@@ -74,6 +100,9 @@ impl Preferences {
         if result.is_err() {
             let _ = std::fs::remove_file(temp);
         }
+        if result.is_ok() {
+            reset_display(Some(self.enabled));
+        }
         result
     }
 
@@ -100,9 +129,10 @@ impl Preferences {
     }
 }
 
-#[derive(Serialize, specta::Type)]
+#[derive(Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MeshSnapshot {
+    identity: String,
     state: String,
     local: Option<MeshDevice>,
     peers: Vec<MeshDevice>,
@@ -138,40 +168,62 @@ static RUNTIME: RwLock<Runtime> = RwLock::new(Runtime {
 });
 static WAKE: Notify = Notify::const_new();
 
+struct Display {
+    enabled: bool,
+    generation: u64,
+    snapshot: Option<Sample<MeshSnapshot>>,
+}
+
+static DISPLAY: RwLock<Display> = RwLock::new(Display {
+    enabled: false,
+    generation: 0,
+    snapshot: None,
+});
+
+fn reset_display(enabled: Option<bool>) {
+    let mut display = DISPLAY.write();
+    if let Some(enabled) = enabled {
+        display.enabled = enabled;
+    }
+    display.generation = display.generation.wrapping_add(1);
+    display.snapshot = None;
+}
+
+pub(crate) fn overview() -> (bool, Option<network::MeshSummary>) {
+    let display = DISPLAY.read();
+    let status = display
+        .snapshot
+        .as_ref()
+        .filter(|s| s.recent(network::OVERVIEW_TTL))
+        .map(|s| network::MeshSummary {
+            state: s.value.state.clone(),
+            route: s.value.route.clone(),
+            online: s.value.peers.iter().filter(|p| p.online).count() as u32,
+            observed_at: s.value.updated_at,
+        });
+    (display.enabled, status)
+}
+
+// Only periodic monitoring and UI queries populate the display. Pairing may
+// inspect provisional preferences that must never be presented as committed.
+async fn sample_display(prefs: &Preferences) -> (MeshSnapshot, Vec<String>) {
+    let generation = DISPLAY.read().generation;
+    let started = Instant::now();
+    let result = inspect(prefs).await;
+    let mut display = DISPLAY.write();
+    if display.generation == generation {
+        display.enabled = prefs.enabled;
+        display.snapshot = Some(Sample::new(started, result.0.clone()));
+    }
+    result
+}
+
 pub(crate) fn enhance(config: &mut Mapping) -> anyhow::Result<()> {
-    let mut targets = RUNTIME.read().targets.clone();
+    let targets = RUNTIME.read().targets.clone();
     if targets.is_empty() {
         return Ok(());
     }
-    // A profile switch may change Fake-IP before the next adapter observation.
-    let (ranges, _, _, _) = runtime_details(Some(config));
-    targets.retain(|cidr| {
-        cidr.split_once('/')
-            .and_then(|(ip, _)| client::mesh_ip(ip))
-            .is_some_and(|ip| !ranges.iter().any(|range| routes::covers(range, ip)))
-    });
     routes::merge(config, &targets, routes::daemon_path().as_deref())
-}
-
-fn runtime_details(config: Option<&Mapping>) -> (Vec<String>, bool, bool, Vec<String>) {
-    let tun = config.and_then(|m| m.get("tun"));
-    let auto = tun.and_then(|m| m.get("auto-route")).and_then(Value::as_bool) != Some(false);
-    let strict = tun.and_then(|m| m.get("strict-route")).and_then(Value::as_bool) == Some(true);
-    let fake = config
-        .and_then(|m| m.get("dns"))
-        .filter(|m| m.get("enhanced-mode").and_then(Value::as_str) == Some("fake-ip"));
-    let ranges = ["fake-ip-range", "fake-ip-range6"]
-        .into_iter()
-        .filter_map(|k| fake?.get(k)?.as_str().map(str::to_owned))
-        .collect();
-    let applied = tun
-        .and_then(|m| m.get("route-exclude-address"))
-        .and_then(Value::as_sequence)
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str().map(str::to_owned))
-        .collect();
-    (ranges, auto, strict, applied)
 }
 
 async fn inspect(prefs: &Preferences) -> (MeshSnapshot, Vec<String>) {
@@ -187,26 +239,36 @@ async fn inspect(prefs: &Preferences) -> (MeshSnapshot, Vec<String>) {
         diagnostics.push(message.clone());
     }
     let peer = prefs.paired(&status);
+    let started = Instant::now();
     let result = routes::observe(status.local.as_ref(), peer).await;
     let observed = result.unwrap_or_else(|| {
         diagnostics.push("无法读取 Windows 网卡与路由，暂停远程连接。".into());
         routes::Observation {
-            campus: "unknown".into(),
             ssh: "unknown".into(),
             ..Default::default()
         }
     });
-    let tun = Config::verge().await.data_arc().enable_tun_mode.unwrap_or(false);
-    let (ranges, auto, strict, applied) = runtime_details(Config::runtime().await.data_arc().config.as_ref());
-    let mut plan = peer.map(|p| routes::plan(p, &observed, &ranges)).unwrap_or_default();
-    if status.exit_node {
+    let campus = network::record_campus(started, observed.campus);
+    let configured = Config::verge().await.data_arc().enable_tun_mode.unwrap_or(false);
+    let state = RUN_STATE.state();
+    let tun =
+        configured && state.tun_capable() && !state.op_in_flight && !matches!(state.mode, RunningMode::NotRunning);
+    let RuntimeRoutes {
+        fake_ranges: ranges,
+        auto_route: auto,
+        strict_route: strict,
+        applied,
+    } = RuntimeRoutes::from_config(Config::runtime().await.data_arc().config.as_ref());
+    let plan = if status.exit_node {
         diagnostics.push("检测到 Tailscale 出口节点，请先取消出口节点，再启用双机互联。".into());
-        plan = routes::Plan::default();
-    }
+        routes::Plan::default()
+    } else {
+        peer.map(|p| routes::plan(p, &observed, &ranges)).unwrap_or_default()
+    };
     if prefs.peer_id.is_some() && status.state == "running" && peer.is_none() {
         diagnostics.push("本机身份已变化或对端已离开网络，请核实设备后重新配对。".into());
     }
-    if observed.campus == "conflict" {
+    if campus == network::CampusRoute::Conflict {
         diagnostics.push("aTrust 网卡已启动，但南大代表地址没有经它路由。请在官方客户端检查连接。".into());
     }
     if tun && strict {
@@ -248,8 +310,10 @@ async fn inspect(prefs: &Preferences) -> (MeshSnapshot, Vec<String>) {
         .filter(|s| tun && applied.contains(s))
         .cloned()
         .collect();
+    drop(runtime);
     let targets = if prefs.enabled { plan.targets } else { vec![] };
     let snapshot = MeshSnapshot {
+        identity: prefs.identity(),
         state: status.state,
         local: status.local,
         peers: status.peers,
@@ -258,7 +322,7 @@ async fn inspect(prefs: &Preferences) -> (MeshSnapshot, Vec<String>) {
         peer_id: prefs.peer_id.clone(),
         username: prefs.username.clone(),
         tun,
-        campus: observed.campus,
+        campus: campus.as_str().into(),
         ssh_server: observed.ssh,
         local_user: setup::local_user(),
         managed: prefs.credentials.is_some() || setup::managed(),
@@ -290,6 +354,7 @@ async fn sync_targets(targets: Vec<String>) -> CmdResult {
     let active = Config::verge().await.data_arc().enable_tun_mode.unwrap_or(false)
         && !matches!(RUN_STATE.state().mode, RunningMode::NotRunning);
     if active {
+        reset_display(None);
         let result = CoreManager::global().update_config_checked().await;
         if result.is_err() {
             let message = "已保存配对设置，TUN 规则暂未应用。请检查内核运行状态，后台将重试。";
@@ -302,7 +367,58 @@ async fn sync_targets(targets: Vec<String>) -> CmdResult {
     let mut state = RUNTIME.write();
     state.pending = false;
     state.error = None;
+    drop(state);
     Ok(())
+}
+
+#[cfg(any(windows, test))]
+fn validate_removal(
+    id: crate::components::ExternalComponentId,
+    prefs: &Preferences,
+    managed: bool,
+    current: &Runtime,
+) -> CmdResult {
+    if prefs.credentials.is_some() || managed {
+        return Err("请先在虚拟内网页撤销本机 SSH 授权，再卸载相关组件。".into());
+    }
+    if id == crate::components::ExternalComponentId::Tailscale
+        && (prefs.enabled || prefs.peer_id.is_some() || current.pending || !current.targets.is_empty())
+    {
+        return Err("请先在虚拟内网页取消设备选择并关闭路由协调，待规则恢复后再卸载 Tailscale。".into());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+pub(crate) async fn component_guard(
+    id: crate::components::ExternalComponentId,
+    action: crate::components::ComponentAction,
+) -> CmdResult<tokio::sync::MutexGuard<'static, ()>> {
+    use crate::components::ComponentAction;
+    let guard = OPERATION.lock().await;
+    if setup::busy() {
+        return Err("请先完成正在进行的 SSH 配对或撤销操作。".into());
+    }
+    if action == ComponentAction::Uninstall {
+        let prefs = Preferences::read().stringify_err()?;
+        validate_removal(id, &prefs, setup::managed(), &RUNTIME.read())?;
+    }
+    reset_display(None);
+    WAKE.notify_one();
+    Ok(guard)
+}
+
+#[cfg(windows)]
+pub(crate) async fn change_ssh(
+    id: crate::components::ExternalComponentId,
+    action: crate::components::ComponentAction,
+) -> CmdResult<crate::components::ComponentOutcome> {
+    let mut worker = admin::Worker::open().await.stringify_err()?;
+    let reply = worker
+        .request(admin::Request::Capability(id, action))
+        .await
+        .stringify_err()?;
+    serde_json::from_value(reply).stringify_err()
 }
 
 pub(crate) async fn monitor() {
@@ -310,10 +426,17 @@ pub(crate) async fn monitor() {
         let enabled = {
             let _operation = OPERATION.lock().await;
             let prefs = Preferences::read().unwrap_or_default();
+            if DISPLAY.read().enabled != prefs.enabled {
+                reset_display(Some(prefs.enabled));
+            }
             if Handle::global().is_exiting() || setup::busy() {
                 true
             } else if prefs.enabled || RUNTIME.read().pending || !RUNTIME.read().targets.is_empty() {
-                let targets = if prefs.enabled { inspect(&prefs).await.1 } else { vec![] };
+                let targets = if prefs.enabled {
+                    sample_display(&prefs).await.1
+                } else {
+                    vec![]
+                };
                 let _ = sync_targets(targets).await;
                 true
             } else {
@@ -331,36 +454,63 @@ pub(crate) async fn monitor() {
     }
 }
 
-#[derive(Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum CampusRoute {
-    Connected,
-    Conflict,
-    Inactive,
-    Unknown,
+pub(crate) async fn reserve_for_scene() -> CmdResult<tokio::sync::MutexGuard<'static, ()>> {
+    let guard = tokio::time::timeout(Duration::from_secs(12), OPERATION.lock())
+        .await
+        .map_err(|_| "Mesh operation still running")?;
+    if setup::busy() {
+        return Err("SSH setup still running".into());
+    }
+    Ok(guard)
 }
 
-#[tauri::command]
-#[specta::specta]
-pub async fn get_campus_route() -> CampusRoute {
-    // No peer, Tailscale installation or off-campus network probes are needed here.
-    match routes::observe(None, None)
-        .await
-        .as_ref()
-        .map(|route| route.campus.as_str())
-    {
-        Some("connected") => CampusRoute::Connected,
-        Some("conflict") => CampusRoute::Conflict,
-        Some("inactive") => CampusRoute::Inactive,
-        _ => CampusRoute::Unknown,
+fn scene_link(status: Status) -> (crate::network::control::MeshLink, Option<String>) {
+    use crate::network::control::MeshLink;
+    // A stopped client may have lost its account information. Let the user
+    // handle that in the device page rather than silently joining a new network.
+    if status.exit_node || status.needs_isolation {
+        return (MeshLink::Conflict, None);
+    }
+    match status.state.as_str() {
+        "running" if !status.scope.is_empty() => (MeshLink::Connected, Some(status.scope)),
+        "stopped" if !status.scope.is_empty() => (MeshLink::Stopped, Some(status.scope)),
+        "missing" => (MeshLink::Missing, None),
+        "login" => (MeshLink::Login, None),
+        _ => (MeshLink::Unavailable, None),
     }
 }
 
+pub(crate) async fn scene_state() -> (crate::network::control::MeshLink, Option<String>) {
+    use crate::network::control::MeshLink;
+    if setup::busy() {
+        return (MeshLink::Busy, None);
+    }
+    client::status()
+        .await
+        .map(scene_link)
+        .unwrap_or((MeshLink::Unavailable, None))
+}
+
+pub(crate) async fn set_scene_link(_guard: &tokio::sync::MutexGuard<'_, ()>, enabled: bool) -> CmdResult {
+    reset_display(None);
+    let result = client::control(if enabled { "connect" } else { "disconnect" }, None).await;
+    WAKE.notify_one();
+    Ok(result?)
+}
+
 #[tauri::command]
 #[specta::specta]
-pub async fn mesh_snapshot() -> CmdResult<MeshSnapshot> {
+pub async fn mesh_snapshot(refresh: Option<bool>) -> CmdResult<MeshSnapshot> {
     let _operation = OPERATION.lock().await;
-    Ok(inspect(&Preferences::read().stringify_err()?).await.0)
+    if refresh != Some(true)
+        && let Some(sample) = DISPLAY.read().snapshot.as_ref().filter(|s| {
+            s.recent(network::DISPLAY_TTL)
+                && network::recent_campus().is_none_or(|route| route.as_str() == s.value.campus)
+        })
+    {
+        return Ok(sample.value.clone());
+    }
+    Ok(sample_display(&Preferences::read().stringify_err()?).await.0)
 }
 
 #[tauri::command]
@@ -412,6 +562,7 @@ pub async fn mesh_control(action: String, server: Option<String>) -> CmdResult {
     if setup::busy() {
         return Err("请先完成正在进行的 SSH 配置。".into());
     }
+    reset_display(None);
     client::control(&action, server.as_deref()).await?;
     WAKE.notify_one();
     Ok(())
@@ -449,12 +600,32 @@ async fn destination(id: &str) -> CmdResult<(String, Preferences)> {
 #[tauri::command]
 #[specta::specta]
 pub async fn mesh_launch(kind: String, peer_id: String) -> CmdResult {
+    if !matches!(kind.as_str(), "ssh" | "sftp" | "code") {
+        return Err("Unknown remote application.".into());
+    }
     let _operation = OPERATION.lock().await;
     let (ip, prefs) = destination(&peer_id).await?;
     if !client::valid_username(&prefs.username) {
         return Err("请先保存远端 SSH 用户名。".into());
     }
-    Ok(client::launch(&kind, &ip, &prefs.username, prefs.credentials).await?)
+    Ok(client::launch(&kind, &ip, &prefs.username, prefs.credentials, None).await?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn open_remote_project(peer_id: String, identity: String, tool: String, folder: Option<String>) -> CmdResult {
+    if !matches!(tool.as_str(), "ssh" | "sftp" | "code" | "rdp") || (tool != "code" && folder.is_some()) {
+        return Err("Unknown workspace tool or unexpected argument.".into());
+    }
+    if let Some(path) = &folder {
+        client::project_folder(path)?;
+    }
+    let _operation = OPERATION.lock().await;
+    let (ip, prefs) = destination(&peer_id).await?;
+    if identity.is_empty() || identity != prefs.identity() {
+        return Err("The paired device or account changed. Confirm this workspace again.".into());
+    }
+    Ok(client::launch(&tool, &ip, &prefs.username, prefs.credentials, folder).await?)
 }
 
 #[tauri::command]
@@ -468,6 +639,99 @@ pub async fn mesh_ping(peer_id: String) -> CmdResult<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn scene_link_requires_verified_account_and_no_isolation_conflict() {
+        use crate::network::control::MeshLink;
+        for (state, link) in [("running", MeshLink::Connected), ("stopped", MeshLink::Stopped)] {
+            let sample = || Status {
+                state: state.into(),
+                ..Default::default()
+            };
+            assert_eq!(scene_link(sample()), (MeshLink::Unavailable, None));
+            let valid = || Status {
+                scope: "account".into(),
+                ..sample()
+            };
+            assert_eq!(scene_link(valid()), (link, Some("account".into())));
+            assert_eq!(
+                scene_link(Status {
+                    needs_isolation: true,
+                    ..valid()
+                }),
+                (MeshLink::Conflict, None)
+            );
+            assert_eq!(
+                scene_link(Status {
+                    exit_node: true,
+                    ..valid()
+                }),
+                (MeshLink::Conflict, None)
+            );
+        }
+    }
+
+    #[test]
+    fn existing_pair_keeps_its_scope_and_credentials_after_upgrade() {
+        let fixture = serde_json::json!({
+            "enabled": true,
+            "scope": "lab",
+            "localId": "local",
+            "peerId": "paired",
+            "username": "user",
+            "credentials": { "key_id": "managed-01", "peer_ip": "100.64.1.2", "host": "lab-pc" }
+        });
+        let pair: Preferences = serde_json::from_value(fixture.clone()).unwrap();
+        assert_eq!(pair.identity().len(), 64);
+        assert_eq!(serde_json::to_value(&pair).unwrap(), fixture);
+        let old: Preferences =
+            serde_json::from_str(r#"{"enabled":false,"localId":"host","peerId":"peer","username":"alice"}"#).unwrap();
+        assert!(old.identity().is_empty());
+        assert_eq!(old.peer_id.as_deref(), Some("peer"));
+    }
+
+    #[test]
+    fn workspace_binding_follows_the_verified_pair() {
+        let mut prefs = Preferences::default();
+        assert!(prefs.identity().is_empty());
+        prefs.scope = "test-scope".into();
+        prefs.local_id = Some("local".into());
+        prefs.peer_id = Some("remote".into());
+        prefs.username = "worker".into();
+        let id = prefs.identity();
+        assert_eq!(id.len(), 64);
+        assert!(!id.contains("worker"));
+        prefs.enabled = true;
+        assert_eq!(id, prefs.identity());
+        prefs.username = "new-account".into();
+        assert_ne!(id, prefs.identity());
+        prefs.username = "worker".into();
+        prefs.peer_id = Some("other-peer".into());
+        assert_ne!(id, prefs.identity());
+        prefs.peer_id = Some("remote".into());
+        prefs.scope = "other-network".into();
+        assert_ne!(id, prefs.identity());
+    }
+    #[test]
+    fn uninstall_waits_for_pairing_and_runtime_route_cleanup() {
+        use crate::components::ExternalComponentId::*;
+        let mut prefs = Preferences::default();
+        let mut current = Runtime::default();
+        for id in [Tailscale, SshClient, SshServer] {
+            assert!(validate_removal(id, &prefs, true, &current).is_err());
+            assert!(validate_removal(id, &prefs, false, &current).is_ok());
+        }
+        prefs.peer_id = Some("peer".into());
+        assert!(validate_removal(Tailscale, &prefs, false, &current).is_err());
+        prefs.peer_id = None;
+        current.pending = true;
+        assert!(validate_removal(Tailscale, &prefs, false, &current).is_err());
+        current.pending = false;
+        current.targets.push("100.64.0.3/32".into());
+        assert!(validate_removal(Tailscale, &prefs, false, &current).is_err());
+        current.targets.clear();
+        assert!(validate_removal(Tailscale, &prefs, false, &current).is_ok());
+    }
+
     #[test]
     fn trust_is_bound_to_both_ids_not_hostname_or_ip() {
         let mut status = Status {

@@ -403,6 +403,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
     try {
       const payload = Object.keys(option).length > 0 ? option : undefined
       await mutate(() => updateProfile(itemData.uid!, payload), {
+        task: 'profileUpdate',
         id: `update-profile:${itemData.uid}`,
         errorNotice: false,
       })

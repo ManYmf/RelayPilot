@@ -19,8 +19,7 @@ import { useTranslation } from 'react-i18next'
 
 import ProxyControlSwitches from '@/components/shared/proxy-control-switches'
 import { useSystemProxyState } from '@/hooks/use-system-proxy-state'
-import { useSystemState } from '@/hooks/use-system-state'
-import { useVerge } from '@/hooks/use-verge'
+import { useTunStatus } from '@/hooks/use-system-state'
 import { showNotice } from '@/services/notice-service'
 
 const LOCAL_STORAGE_TAB_KEY = 'clash-verge-proxy-active-tab'
@@ -141,12 +140,9 @@ export const ProxyTunCard: FC = () => {
     () => localStorage.getItem(LOCAL_STORAGE_TAB_KEY) || 'system',
   )
 
-  const { verge } = useVerge()
-  const { isTunModeAvailable } = useSystemState()
+  const tun = useTunStatus()
   // Display the observed OS state, not the requested configuration.
   const { indicator: systemProxyIndicator } = useSystemProxyState()
-
-  const { enable_tun_mode } = verge ?? {}
 
   const handleError = (err: unknown) => {
     showNotice.error(err)
@@ -167,15 +163,11 @@ export const ProxyTunCard: FC = () => {
       }
     } else {
       return {
-        text: !isTunModeAvailable
-          ? t('home.components.proxyTun.status.tunModeServiceRequired')
-          : enable_tun_mode
-            ? t('home.components.proxyTun.status.tunModeEnabled')
-            : t('home.components.proxyTun.status.tunModeDisabled'),
+        text: `TUN · ${t(`home.relay.tun.${tun}`)}`,
         tooltip: t('home.components.proxyTun.tooltips.tunMode'),
       }
     }
-  }, [activeTab, systemProxyIndicator, enable_tun_mode, isTunModeAvailable, t])
+  }, [activeTab, systemProxyIndicator, tun, t])
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
@@ -201,7 +193,7 @@ export const ProxyTunCard: FC = () => {
           onClick={() => handleTabChange('tun')}
           icon={TroubleshootRounded}
           label={t('settings.sections.system.toggles.tunMode')}
-          hasIndicator={enable_tun_mode! && isTunModeAvailable}
+          hasIndicator={tun === 'enabled'}
         />
       </Stack>
 

@@ -15,7 +15,7 @@ import {
   TableRow,
   Typography,
 } from '@mui/material'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useQuery } from '@/services/query-client'
@@ -36,10 +36,9 @@ export function SiteUsagePanel() {
     refetchInterval: 5_000,
     retry: 1,
   })
-  useEffect(() => {
-    // The local month can change while the last page is open.
-    if (data && offset && offset >= data.total) setOffset(0)
-  }, [data, offset])
+  // A month rollover can invalidate the current page. Reconcile before
+  // rendering it so the table never shows an out-of-range row count.
+  if (data && offset > 0 && offset >= data.total) setOffset(0)
   return (
     <Box sx={{ overflow: 'auto', flex: 1, minWidth: 0, px: 2, pb: 2 }}>
       <Stack

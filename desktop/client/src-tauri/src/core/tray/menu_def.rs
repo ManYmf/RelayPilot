@@ -25,6 +25,7 @@ macro_rules! define_menu {
 }
 
 define_menu! {
+    scenes => SCENES, "tray_scenes", "tray.scenes",
     dashboard => DASHBOARD, "tray_dashboard", "tray.dashboard",
     rule_mode => RULE_MODE, "tray_rule_mode", "tray.ruleMode",
     global_mode => GLOBAL_MODE, "tray_global_mode", "tray.globalMode",

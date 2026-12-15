@@ -22,7 +22,7 @@ const createNavLookup = <T extends { path: string }>(items: readonly T[]) => {
   return { map, defaultOrder }
 }
 
-const resolveMenuOrder = <T extends { path: string }>(
+const resolveMenuOrder = <T extends { path: string; insertAfter?: string }>(
   order: string[] | null | undefined,
   defaultOrder: string[],
   map: Map<string, T>,
@@ -30,6 +30,31 @@ const resolveMenuOrder = <T extends { path: string }>(
   const seen = new Set<string>()
   const resolved: string[] = []
 
+  // Earlier versions persisted the former default when resetting the menu.
+  // Translate that exact default, but keep all user-defined relative ordering.
+  const previous = [
+    '/',
+    '/proxies',
+    '/profile',
+    '/rules',
+    '/mesh',
+    '/campus',
+    '/components',
+    '/tasks',
+    '/connections',
+    '/logs',
+    '/unlock',
+    '/settings',
+  ]
+  if (
+    Array.isArray(order) &&
+    (areOrdersEqual(order, previous) ||
+      areOrdersEqual(
+        order,
+        previous.filter((item) => item !== '/tasks'),
+      ))
+  )
+    return [...defaultOrder]
   if (Array.isArray(order)) {
     for (const path of order) {
       if (map.has(path) && !seen.has(path)) {
@@ -41,7 +66,10 @@ const resolveMenuOrder = <T extends { path: string }>(
 
   for (const path of defaultOrder) {
     if (!seen.has(path)) {
-      resolved.push(path)
+      const anchor = map.get(path)?.insertAfter
+      const index = anchor ? resolved.indexOf(anchor) : -1
+      if (index >= 0) resolved.splice(index + 1, 0, path)
+      else resolved.push(path)
       seen.add(path)
     }
   }

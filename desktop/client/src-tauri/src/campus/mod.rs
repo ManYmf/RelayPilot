@@ -31,6 +31,7 @@ pub struct CampusStatus {
 #[serde(tag = "state", content = "network", rename_all = "lowercase")]
 enum Observation {
     Unknown,
+    Conflict,
     Vpn,
     Campus,
     Off(String),
@@ -44,7 +45,7 @@ struct Monitor {
 }
 
 impl Monitor {
-    fn new(enabled: bool) -> Self {
+    const fn new(enabled: bool) -> Self {
         Self {
             status: if enabled {
                 CampusStage::Checking
@@ -93,7 +94,7 @@ impl Monitor {
                     CampusStage::Campus
                 }
             }
-            Observation::Unknown => {
+            Observation::Unknown | Observation::Conflict => {
                 self.previous = None;
                 CampusStage::Waiting
             }
@@ -141,7 +142,7 @@ static MONITOR: LazyLock<Mutex<Monitor>> =
     LazyLock::new(|| Mutex::new(Monitor::new(cfg!(windows) && marker().is_ok_and(|path| path.is_file()))));
 static CHANGED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
-fn installed() -> bool {
+pub(crate) fn installed() -> bool {
     #[cfg(windows)]
     return client::path().is_some();
     #[cfg(not(windows))]
@@ -173,6 +174,11 @@ pub async fn open_campus_client() -> CmdResult<CampusStatus> {
 #[tauri::command]
 #[specta::specta]
 pub async fn set_campus_enabled(enabled: bool) -> CmdResult<CampusStatus> {
+    let _guard = crate::network::control::try_reserve()?;
+    configure_automatic(enabled)
+}
+
+pub(crate) fn configure_automatic(enabled: bool) -> CmdResult<CampusStatus> {
     if !cfg!(windows) && enabled {
         return Err("aTrust integration requires Windows".into());
     }
@@ -193,33 +199,31 @@ pub async fn set_campus_enabled(enabled: bool) -> CmdResult<CampusStatus> {
     Ok(monitor.snapshot(installed))
 }
 
+pub(crate) fn enabled() -> bool {
+    MONITOR.lock().status != CampusStage::Disabled
+}
+
 #[cfg(windows)]
 async fn observe() -> Option<Observation> {
-    use base64::{Engine as _, engine::general_purpose::STANDARD};
-    use std::time::Duration;
-    static SCRIPT: LazyLock<String> = LazyLock::new(|| {
-        let utf16: Vec<u8> = include_str!("observation.ps1")
-            .encode_utf16()
-            .flat_map(u16::to_le_bytes)
-            .collect();
-        STANDARD.encode(utf16)
-    });
-    let powershell = client::powershell()?;
-    let output = tokio::time::timeout(
-        Duration::from_secs(45),
-        tokio::process::Command::new(powershell)
-            .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &SCRIPT])
-            .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
-    if !output.status.success() {
+    use crate::network::{self, CampusRoute};
+    // Only positive VPN evidence can skip the endpoint probe. Off-campus launches
+    // always need two independent samples, even when a page has just refreshed.
+    if network::recent_campus() == Some(CampusRoute::Connected) {
+        return Some(Observation::Vpn);
+    }
+    let started = std::time::Instant::now();
+    let observation = network::observe(include_str!("observation.ps1"), 45, "", "").await;
+    let route = match observation {
+        Some(Observation::Vpn) => CampusRoute::Connected,
+        Some(Observation::Conflict) => CampusRoute::Conflict,
+        Some(Observation::Off(_) | Observation::Campus | Observation::Unknown) => CampusRoute::Inactive,
+        None => CampusRoute::Unknown,
+    };
+    let current = network::record_campus(started, route);
+    if current != route {
         return None;
     }
-    serde_json::from_slice(&output.stdout).ok()
+    observation
 }
 
 #[cfg(windows)]
@@ -284,7 +288,14 @@ mod tests {
     #[test]
     fn only_two_consecutive_confirmations_on_the_same_network_can_launch() {
         let mut monitor = Monitor::new(true);
-        for observation in [off("a"), Observation::Unknown, off("a"), off("b")] {
+        for observation in [
+            off("a"),
+            Observation::Unknown,
+            off("a"),
+            Observation::Conflict,
+            off("a"),
+            off("b"),
+        ] {
             assert!(!monitor.accept(observation, true));
         }
         assert!(monitor.accept(off("b"), true));

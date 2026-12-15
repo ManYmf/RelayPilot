@@ -99,6 +99,8 @@ verge_registry! {
     enable_builtin_enhanced => NoEffect;
     relay_exclude_hong_kong => [ClashConfig];
     relay_exclude_macau => [ClashConfig];
+    relay_strategy => NoEffect;
+    relay_visual_rules => [ClashConfig];
     proxy_layout_column => NoEffect;
     test_list => NoEffect;
     auto_log_clean => NoEffect;
@@ -196,7 +198,7 @@ mod tests {
             let mut saved: IVerge = serde_yaml_ng::from_str(&format!("{other}: true"))?;
             for enabled in [true, false] {
                 let patch: IVerge = serde_yaml_ng::from_str(&format!("{field}: {enabled}"))?;
-                assert_eq!(verge_effects(&patch), [Effect::ClashConfig].into_iter().collect());
+                assert_eq!(verge_effects(&patch), std::iter::once(Effect::ClashConfig).collect());
                 saved.patch_config(&patch);
                 let saved = serde_yaml_ng::to_value(&saved)?;
                 assert_eq!(saved[field].as_bool(), Some(enabled));

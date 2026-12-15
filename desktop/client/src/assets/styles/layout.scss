@@ -29,7 +29,7 @@
 
       .the-logo {
         position: relative;
-        flex: 1 0 58px;
+        flex: 0 0 58px;
         display: flex;
         height: 100%;
         padding: 0 20px;
@@ -57,20 +57,28 @@
       }
 
       .the-menu {
-        flex: 1 1 80%;
+        flex: 1 1 0;
+        min-height: 0;
+        overflow-x: hidden;
         overflow-y: auto;
         margin-bottom: 0px;
         padding-top: 4px;
-        scrollbar-width: none;
+        scrollbar-width: thin;
+        scrollbar-color: var(--divider-color) transparent;
+      }
 
-        &::-webkit-scrollbar {
-          width: 0;
-          height: 0;
-        }
+      .the-menu.system-menu {
+        flex: 0 0 auto;
+        border-top: 1px solid var(--divider-color);
+        padding-block: 0 4px;
       }
 
       .the-traffic {
-        flex: 0 0 60px;
+        flex: 0 0 auto;
+        @media (max-height: 760px) {
+          display: none;
+        }
+
 
         > div {
           margin: 0 auto;
@@ -214,7 +222,7 @@
     }
 
     .layout-content__left .the-logo {
-      flex: 1 0 58px;
+      flex: 0 0 58px;
       margin-top: 10px;
       margin-left: 10px;
       padding-top: 5px;
@@ -264,7 +272,7 @@
 
 .layout.layout--nav-collapsed {
   --layout-nav-collapsed-width: 72px;
-  --layout-nav-item-size: 52px;
+  --layout-nav-item-size: 40px;
   --layout-nav-item-radius: 12px;
   --layout-nav-logo-size: 56px;
 
@@ -340,7 +348,7 @@
           flex: 0 0 var(--layout-nav-item-size) !important;
           flex-grow: 0 !important;
           flex-shrink: 0 !important;
-          margin: 6px auto !important;
+          margin: 2px auto !important;
           padding: 0 !important;
           border-radius: var(--layout-nav-item-radius) !important;
         }
@@ -394,9 +402,31 @@
   &__main { justify-content: space-between; }
   &__copy { flex: 1 1 240px; min-width: 0; }
   .relay-overview__label { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #c8dfd5; }
+  &__tun { border-inline-start: 1px solid rgba(195, 233, 216, 0.35); padding-inline-start: 10px; }
+  &__tun--enabled { color: #97efb9; }
+  &__tun--offline, &__tun--unavailable { color: #ffdc9c; }
+  &__networks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 0 24px 16px;
+    button {
+      flex: 1 1 225px;
+      padding: 6px 12px;
+      border: 1px solid rgba(195, 233, 216, 0.2);
+      color: #eefaf5;
+      background: rgba(255, 255, 255, 0.04);
+      text-transform: none;
+      font-size: 13px;
+      &:hover { background: rgba(178, 246, 209, 0.13); }
+      strong { margin-inline-start: auto; padding-inline-start: 12px; color: #c8dfd5; font-weight: 600; }
+      &[data-status="running"] strong, &[data-status="connected"] strong { color: #97efb9; }
+      &[data-status="conflict"] strong, &[data-status="offline"] strong { color: #ffdc9c; }
+    }
+  }
   .relay-overview__title { font-size: clamp(23px, 3vw, 36px); font-weight: 680; line-height: 1.25; margin: 8px 0; letter-spacing: -0.035em; }
   .relay-overview__profile { overflow-wrap: anywhere; color: #c5dbd3; font-size: 13px; }
-  .relay-overview__connect { background: #b2f6d1; color: #123c32; padding: 9px 16px; border-radius: 8px; box-shadow: none; font-weight: 700; }
+  .relay-overview__connect { text-transform: none; background: #b2f6d1; color: #123c32; padding: 9px 16px; border-radius: 8px; box-shadow: none; font-weight: 700; }
   .relay-overview__connect:hover { background: #d1ffe6; }
   .relay-overview__connect:disabled { background: #34584c; color: #b3c4bd; }
   &__rates { padding-block: 10px; background: rgba(0, 0, 0, 0.15); color: #c4dbd1; font-size: 12px; gap: 12px 30px; }
@@ -422,5 +452,5 @@
   strong { margin-inline-end: 10px; color: #f3fff7; }
   span, .relay-overview__path { color: #d3e8df; }
   .relay-overview__path { font-size: 12px; margin-top: 3px; }
-  button { color: #b2f6d1; }
+  button { text-transform: none; color: #b2f6d1; }
 }

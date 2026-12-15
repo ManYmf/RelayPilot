@@ -297,6 +297,12 @@ pub fn remove_task(mode: TaskMode) -> Result<()> {
 }
 
 pub async fn set_auto_launch(is_enable: bool, is_admin: bool) -> Result<()> {
+    // Windows Task Scheduler calls wait on child processes. Keep the network
+    // runtime responsive while they complete.
+    tokio::task::spawn_blocking(move || update_tasks(is_enable, is_admin)).await?
+}
+
+fn update_tasks(is_enable: bool, is_admin: bool) -> Result<()> {
     let target = if is_admin { TaskMode::Admin } else { TaskMode::User };
     let other = if is_admin { TaskMode::User } else { TaskMode::Admin };
 

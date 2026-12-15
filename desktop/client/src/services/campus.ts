@@ -1,5 +1,7 @@
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 
+import { expireDiagnosis } from '@/store/diagnostics'
+
 import {
   getCampusRoute as queryRoute,
   getCampusStatus as queryCampus,
@@ -18,8 +20,12 @@ export const getCampusRoute = queryRoute
 
 export function launchCampusClient() {
   return mutate(openCampusClient, {
+    task: 'campusLaunch',
     id: campusStatusKey,
-    onFulfilled: (status) => void setCacheData(campusStatusKey, status),
+    onFulfilled: (status) => {
+      expireDiagnosis()
+      void setCacheData(campusStatusKey, status)
+    },
     successNotice: 'connections.campus.opened',
   })
 }
@@ -32,7 +38,11 @@ export const copyCampusPortal = () =>
 
 export function setCampusEnabled(enabled: boolean) {
   return mutate(() => enableCampus(enabled), {
+    task: 'campusConfigure',
     id: campusStatusKey,
-    onFulfilled: (status) => void setCacheData(campusStatusKey, status),
+    onFulfilled: (status) => {
+      expireDiagnosis()
+      void setCacheData(campusStatusKey, status)
+    },
   })
 }

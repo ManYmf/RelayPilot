@@ -226,7 +226,8 @@ async fn collect_profile_items(profiles: &IProfiles) -> Result<ProfileItems> {
         },),
         async {
             match profiles.get_item(&groups_uid) {
-                Ok(item) => <Option<ChainItem>>::from_async(item).await
+                Ok(item) => <Option<ChainItem>>::from_async(item)
+                    .await
                     .filter(|chain| matches!(chain.data, ChainType::Groups(_)))
                     .ok_or_else(|| anyhow::anyhow!("无法读取订阅的策略组覆盖：{groups_uid}")),
                 Err(_) if current_item.current_groups().is_none() => Ok(ChainItem {
@@ -777,7 +778,11 @@ fn cleanup_proxy_groups_except(mut config: Mapping, strict: &HashSet<std::string
     if let Some(Value::Sequence(groups)) = config.get_mut("proxy-groups") {
         for group in groups {
             if let Some(group_map) = group.as_mapping_mut() {
-                if group_map.get("name").and_then(Value::as_str).is_some_and(|n| strict.contains(n)) {
+                if group_map
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|n| strict.contains(n))
+                {
                     continue;
                 }
                 let mut has_valid_provider = false;
@@ -996,6 +1001,10 @@ pub async fn enhance(
     let strict = policy.apply(&mut config)?;
     let mut config = cleanup_proxy_groups_except(config, &strict);
     region_filter::apply(&mut config, exclude_hong_kong, exclude_macau)?;
+    let verge = Config::verge().await.latest_arc();
+    if let Some(entries) = verge.relay_visual_rules.as_ref().and_then(|all| all.get(profile_uid)) {
+        crate::network::visual::merge(&mut config, entries)?;
+    }
     crate::mesh::enhance(&mut config)?;
     let config = use_sort(config);
 

@@ -140,10 +140,10 @@ pub(super) fn managed() -> bool {
             return true;
         }
         // The first preview predates the registry marker.
-        return registry
+        registry
             .open_subkey(r"SYSTEM\CurrentControlSet\Services\sshd")
             .and_then(|key| key.get_value::<String, _>("ImagePath"))
-            .is_ok_and(|s| s.to_lowercase().ends_with("\\relaypilotmeshssh\\sshd_config\""));
+            .is_ok_and(|s| s.to_lowercase().ends_with("\\relaypilotmeshssh\\sshd_config\""))
     }
     #[cfg(not(windows))]
     false
@@ -156,6 +156,7 @@ pub(super) fn local_user() -> String {
 #[cfg(windows)]
 pub(super) async fn install() -> Result<(), String> {
     use super::admin::{Request, Worker};
+    let _change = crate::components::begin_change().map_err(|err| err.to_string())?;
     let mut worker = Worker::open().await.map_err(|e| e.to_string())?;
     worker
         .request(Request::Install)
@@ -212,6 +213,7 @@ pub(super) async fn command(action: &str, id: Option<String>, user: Option<Strin
             snapshot: snapshot.clone(),
         };
     }
+    super::reset_display(None);
     let operation = action.to_owned();
     tokio::spawn(async move {
         #[cfg(windows)]
@@ -229,6 +231,8 @@ pub(super) async fn command(action: &str, id: Option<String>, user: Option<Strin
         job.snapshot.code = None;
         job.snapshot.error = result.err().map(|e| format!("{e:#}"));
         job.channel = None;
+        drop(job);
+        super::reset_display(None);
         WAKE.notify_one();
     });
     Ok(snapshot)

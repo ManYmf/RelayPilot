@@ -1,3 +1,15 @@
+use crate::network::control::LineStrategy;
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LineQuality {
+    median_ms: Option<u32>,
+    jitter_ms: Option<u32>,
+    failure_rate: f64,
+    cost: Option<u32>,
+    samples: u32,
+}
+
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -10,7 +22,7 @@ pub(super) struct Probe {
     pub secondary: Option<u32>,
 }
 impl Probe {
-    pub fn rtt(self) -> Option<u32> {
+    pub const fn rtt(self) -> Option<u32> {
         match (self.primary, self.secondary) {
             (Some(a), Some(b)) => Some((a + b) / 2),
             (Some(a), None) | (None, Some(a)) => Some(a),
@@ -81,7 +93,7 @@ impl Quality {
     pub fn cooling(&self, now: Instant) -> bool {
         self.restricted_until.is_some_and(|end| now < end)
     }
-    pub fn eligible(&self) -> bool {
+    pub const fn eligible(&self) -> bool {
         self.restricted_until.is_none()
     }
     pub fn failure_rate(&self, now: Instant) -> Option<f64> {
@@ -92,7 +104,27 @@ impl Quality {
         }
         (total > 0).then(|| missed as f64 / total as f64)
     }
-    pub fn score(&self, now: Instant) -> Option<u32> {
+    pub fn snapshot(&self, now: Instant, strategy: LineStrategy) -> Option<LineQuality> {
+        let failure_rate = self.failure_rate(now)?;
+        let mut latency = Vec::new();
+        let mut samples = 0;
+        for (_, p) in self.samples.iter().filter(|(t, _)| now.duration_since(*t) <= WINDOW) {
+            samples += 1;
+            if let Some(ms) = p.rtt() {
+                latency.push(ms);
+            }
+        }
+        latency.sort_unstable();
+        let n = latency.len();
+        Some(LineQuality {
+            median_ms: latency.get(n / 2).copied(),
+            jitter_ms: (n >= 2).then(|| latency[n * 3 / 4] - latency[n / 4]),
+            failure_rate,
+            cost: self.score(now, strategy),
+            samples,
+        })
+    }
+    pub fn score(&self, now: Instant, strategy: LineStrategy) -> Option<u32> {
         let (t, last) = self.samples.back()?;
         if now.duration_since(*t) > WINDOW || last.rtt().is_none() {
             return None;
@@ -105,7 +137,27 @@ impl Quality {
             .collect();
         values.sort_unstable();
         let n = values.len();
-        Some(values[n / 2] + (values[n * 3 / 4] - values[n / 4]) / 2 + (1000.0 * self.failure_rate(now)?) as u32)
+        // Preserve the original two-target loss penalty and balanced ranking.
+        let spread = values[n * 3 / 4] - values[n / 4];
+        let (variation, penalty) = match strategy {
+            LineStrategy::Balanced | LineStrategy::Economy => (spread / 2, 1000.0),
+            LineStrategy::Stable => (spread, 2000.0),
+            LineStrategy::Latency => (spread / 4, 650.0),
+            LineStrategy::Jitter => (spread.saturating_mul(2), 1000.0),
+            LineStrategy::Custom {
+                latency,
+                jitter,
+                failures,
+            } => {
+                // Units are quarters of the median/IQR, with 250 ms per failure
+                // unit. The 4/2/4 defaults reproduce balanced ranking.
+                let weighted = u64::from(values[n / 2]) * u64::from(latency.clamp(1, 10))
+                    + u64::from(spread) * u64::from(jitter.min(10));
+                let penalty = (250.0 * f64::from(failures.clamp(1, 10)) * self.failure_rate(now)?) as u64;
+                return Some((weighted / 4 + penalty).min(u64::from(u32::MAX)) as u32);
+            }
+        };
+        Some(values[n / 2] + variation + (penalty * self.failure_rate(now)?) as u32)
     }
 }
 pub(super) fn worthwhile(current: u32, candidate: u32) -> bool {
@@ -180,10 +232,10 @@ mod tests {
         for ms in [None, Some(80), Some(90), Some(200), Some(80)] {
             q.observe(t, reading(ms));
         }
-        assert!(q.score(t).unwrap() > 200);
+        assert!(q.score(t, LineStrategy::Balanced).unwrap() > 200);
         assert_eq!(q.failure_rate(t), Some(0.2));
         let later = t + WINDOW + Duration::from_secs(1);
-        assert_eq!(q.score(later), None);
+        assert_eq!(q.score(later, LineStrategy::Balanced), None);
         q.observe(
             later,
             Probe {
@@ -241,6 +293,59 @@ mod tests {
         );
         assert!(c.observe(t + Duration::from_secs(132), None).1);
     }
+    #[test]
+    fn strategies_rank_measured_quality_and_expire() {
+        use LineStrategy::*;
+        let t = Instant::now();
+        let mut q = Quality::default();
+        for ms in [None, Some(80), Some(90), Some(200), Some(80)] {
+            q.observe(t, reading(ms));
+        }
+        let stats = q.snapshot(t, Balanced).unwrap();
+        assert_eq!(stats.samples, 5);
+        assert_eq!(stats.median_ms, Some(90));
+        assert_eq!(stats.jitter_ms, Some(120));
+        assert_eq!(stats.cost, Some(350));
+        assert_eq!(q.score(t, Latency), Some(250));
+        assert_eq!(q.score(t, Economy), stats.cost);
+        assert_eq!(
+            q.score(
+                t,
+                Custom {
+                    latency: 4,
+                    jitter: 2,
+                    failures: 4
+                }
+            ),
+            stats.cost
+        );
+        assert!(
+            q.score(
+                t,
+                Custom {
+                    latency: 4,
+                    jitter: 8,
+                    failures: 4
+                }
+            ) > stats.cost
+        );
+        assert!(
+            q.score(
+                t,
+                Custom {
+                    latency: 4,
+                    jitter: 2,
+                    failures: 1
+                }
+            ) < stats.cost
+        );
+        assert_eq!(q.score(t, Stable), Some(610));
+        assert_eq!(q.score(t, Jitter), Some(530));
+        q.observe(t, reading(None));
+        assert_eq!(q.snapshot(t, Balanced).unwrap().cost, None);
+        assert!(q.snapshot(t + WINDOW + Duration::from_secs(1), Stable).is_none());
+    }
+
     #[test]
     fn absolute_and_relative_margin() {
         assert!(!worthwhile(100, 85));

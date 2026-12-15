@@ -452,7 +452,8 @@ impl SilentUpdater {
         {
             // The dialog requests a normal restart after this command succeeds.
             let _config_write = Config::lock_config_write().await;
-            if let Some(background) = self.background_cancel.lock().take() {
+            let background = self.background_cancel.lock().take();
+            if let Some(background) = background {
                 background.cancel();
             }
             Self::write_cache(&bytes, &update, true)?;

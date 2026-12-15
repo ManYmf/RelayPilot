@@ -662,6 +662,7 @@ async fn create_tray_menu(
         hotkeys.get("open_or_close_dashboard").copied(),
     )?;
 
+    let scenes = &MenuItem::with_id(app_handle, MenuIds::SCENES, &texts.scenes, true, None::<&str>)?;
     let rule_mode = &CheckMenuItem::with_id(
         app_handle,
         MenuIds::RULE_MODE,
@@ -828,7 +829,7 @@ async fn create_tray_menu(
 
     let separator = &PredefinedMenuItem::separator(app_handle)?;
 
-    let mut menu_items: Vec<&dyn IsMenuItem<Wry>> = vec![open_window, separator];
+    let mut menu_items: Vec<&dyn IsMenuItem<Wry>> = vec![open_window, scenes, separator];
 
     if show_outbound_modes_inline {
         menu_items.extend_from_slice(&[
@@ -915,7 +916,8 @@ fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
     }
 }
 
-fn on_menu_event(_: &AppHandle, event: MenuEvent) {
+fn on_menu_event(app: &AppHandle, event: MenuEvent) {
+    let app = app.clone();
     if !Tray::global().should_handle_tray_click() {
         return;
     }
@@ -929,6 +931,14 @@ fn on_menu_event(_: &AppHandle, event: MenuEvent) {
                     logging!(info, Type::ProxyMode, "Switch Proxy Mode To: {}", final_mode);
                     let _ = feat::change_clash_mode(final_mode.into()).await;
                 }
+            }
+            MenuIds::SCENES => {
+                use crate::core::notification::{FrontendEvent, NotificationSystem};
+                crate::network::control::request_scenes();
+                if !lightweight::exit_lightweight_mode().await {
+                    WindowManager::show_main_window().await;
+                }
+                NotificationSystem::send_event(app, FrontendEvent::ScenesRequested);
             }
             MenuIds::DASHBOARD => {
                 logging!(info, Type::Tray, "托盘菜单点击: 打开窗口");
