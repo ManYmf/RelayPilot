@@ -1,4 +1,18 @@
+use super::{CmdResult, StringifyErr as _};
+use crate::feat::{self, TunSettings};
 use serde::Serialize;
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_tun_settings() -> CmdResult<TunSettings> {
+    feat::read_tun_settings().await.stringify_err()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn save_tun_settings(expected: TunSettings, settings: TunSettings) -> CmdResult {
+    feat::save_tun_settings(&expected, &settings).await.stringify_err()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct TunBypassApp {

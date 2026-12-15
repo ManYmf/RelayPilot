@@ -1,4 +1,216 @@
 {
+  "campus": {
+    "client": "南京大学 · aTrust",
+    "state": {
+      "checking": "正在检测客户端和路由",
+      "missing": "未检测到 aTrust",
+      "inactive": "客户端已安装，尚未连接",
+      "connected": "校园 VPN 已连接",
+      "conflict": "校园 VPN 路由冲突",
+      "campus": "已在校园网",
+      "unknown": "暂时无法确认连接状态",
+      "portal": "使用官方客户端"
+    },
+    "hint": {
+      "checking": "检测只读取本机安装位置和路由。",
+      "missing": "请在「组件管理」中选择 aTrust 并确认安装。下载需要校外网络，也可使用本地安装包。安装后回到这里打开客户端。",
+      "inactive": "在 aTrust 中选择「前往浏览器登录」，按提示完成统一身份认证。首次使用如需填写接入地址，可复制下方网址。",
+      "connected": "已检测到校园路由通过 aTrust。如需断开，请在 aTrust 中退出客户端。",
+      "conflict": "aTrust 网卡已启动，但校园路由未经过它。请在 aTrust 中使用「诊断修复」，再回来刷新。",
+      "campus": "当前可直接使用校园网。请在校外网络下载和登录 VPN。",
+      "unknown": "请在 aTrust 中查看登录状态，稍后刷新。未识别到自定义安装目录时，可从开始菜单打开客户端。",
+      "portal": "请在南大官网选择适合本机的客户端，安装后使用学校统一身份认证登录。"
+    },
+    "launch": "打开 aTrust",
+    "opening": "正在验签并打开…",
+    "opened": "已请求打开 aTrust，请在客户端查看登录状态。",
+    "download": "前往官方下载页",
+    "install": "前往组件管理安装",
+    "address": "接入地址",
+    "copy": "复制地址",
+    "copied": "已复制南大 VPN 接入地址",
+    "web": "网页版 VPN · 免安装",
+    "webHint": "仅访问部分校内网页时，进入南大门户后点「登录」。SSH 等非网页服务请使用 aTrust。",
+    "webLogin": "打开网页版",
+    "access": "请在校外网络使用。账号和验证码只在学校认证页面或 aTrust 内填写。",
+    "guide": "南大使用指南",
+    "manage": "安装与连接",
+    "auto": "连续两次确认处于同一校外网络后自动打开客户端。关闭此开关不会断开 VPN。",
+    "customPath": "检测到 aTrust 网卡，但未找到标准安装目录。可从 Windows 开始菜单打开客户端。"
+  },
+  "tasks": {
+    "view": "转到任务中心",
+    "hint": "切换页面后任务会继续执行。这里只保留本次运行的记录。",
+    "clear": "清除已结束任务",
+    "empty": "还没有任务",
+    "emptyHint": "检查组件更新、更新订阅或操作虚拟内网后，可以在这里查看进度和结果。",
+    "noMatch": "当前分类下没有任务",
+    "filter": {
+      "all": "全部",
+      "active": "进行中",
+      "attention": "需处理",
+      "finished": "已结束"
+    },
+    "duration": "用时 {{time}}",
+    "waiting": "已等待 {{time}}",
+    "kind": {
+      "check": "检查组件更新",
+      "refresh": "刷新本机组件",
+      "install": "安装",
+      "update": "更新",
+      "uninstall": "卸载",
+      "meshControl": "提交组网操作",
+      "meshSetup": "SSH 配置与配对",
+      "meshPing": "测试设备连通性",
+      "meshConfigure": "保存组网设置",
+      "meshLaunch": "启动远程工具",
+      "campusLaunch": "请求打开 aTrust",
+      "campusConfigure": "保存校园 VPN 设置",
+      "profileUpdate": "更新订阅",
+      "profileImport": "导入订阅",
+      "scenes": "切换网络场景",
+      "restore": "恢复网络配置",
+      "rules": "应用分流规则",
+      "workspace": "打开工作区",
+      "diagnostics": "检查网络健康"
+    },
+    "status": {
+      "confirming": "等待核对",
+      "queued": "排队中",
+      "running": "执行中",
+      "completed": "已完成",
+      "restartRequired": "需重启",
+      "cancelled": "已取消",
+      "openedSettings": "已打开设置",
+      "upToDate": "已是最新",
+      "unverified": "待核实",
+      "partial": "部分完成",
+      "failed": "失败",
+      "busy": "服务繁忙"
+    },
+    "detail": {
+      "confirming": "请前往「虚拟内网」，核对两台设备上的号码。",
+      "partial": "部分更新源未返回结果，请在组件管理中查看详情。",
+      "failed": "请回到对应页面检查状态后重试。",
+      "busy": "操作未执行，请稍后重试。"
+    }
+  },
+  "tools": {
+    "summary": "本机已安装 {{count}} 项",
+    "windowsOnly": "本机检测、安装和更新检查仅支持 Windows。下方链接可打开官方下载页和使用指南。",
+    "hint": "打开页面或刷新只检测本机。点「检查更新」可查询组件版本和适用的 Windows 更新，不会下载安装包。",
+    "sources": "若南大门户连接失败且只解析到虚拟地址，将用阿里公共 DNS 查询门户域名并尝试直连。系统 OpenSSH 的下载和安装由 Windows 更新管理。Remote - SSH 使用当前用户的 VS Code 默认配置。",
+    "scanning": "正在检测本机组件…",
+    "failed": "无法读取本机组件，请刷新后重试。",
+    "editorRequired": "请先安装 VS Code 再管理扩展。",
+    "standalone": "独立版由「虚拟内网」管理。请在配对页面撤销授权以移除服务。",
+    "stopFirst": "卸载前请先停止 SSH 服务并刷新。",
+    "customInstall": "如使用自定义安装，请通过原安装方式管理。",
+    "confirm": {
+      "editor": "将使用 WinGet 为当前用户安装 VS Code。如已安装便携版或自定义版本，请先核对以免重复安装。请确认本机已安装 WinGet，并留意授权和许可提示。",
+      "editorChange": "需要已安装 WinGet 且能识别当前 VS Code 安装范围。便携版或未注册版本请通过原安装方式管理。操作可能中断远程开发，请先保存工作并留意授权和许可提示。",
+      "winget": "需要本机已安装 WinGet。操作可能中断网络连接或远程开发会话。请先保存工作，并留意 Windows 授权和许可提示。",
+      "extension": "将管理当前用户默认配置中的 Remote - SSH 扩展。需要正式安装的微软 VS Code 稳定版，请以普通用户身份运行 RelayPilot。编辑器可能需要重新加载窗口。",
+      "source": "选择安装包来源",
+      "automatic": "南大门户自动下载",
+      "local": "本地安装包",
+      "portal": "请在校外下载。确认后将通过 HTTPS 从南大 VPN 门户获取 aTrust。若连接失败且只解析到虚拟地址，将用阿里公共 DNS 查询门户域名，并尝试直连该门户。",
+      "package": "确认后，请在本机选择学校提供的 Windows 版 aTrust 官方安装包（.exe）。不会从门户下载安装包。",
+      "campusWizard": "RelayPilot 会校验厂商签名和产品信息，跳过相同或更旧的版本。原厂向导可能中断校园 VPN，请自行确认许可协议和 Windows 授权提示。",
+      "portalWait": "正在处理下载、校验和安装。请留意原厂向导及 Windows 授权提示…",
+      "localWait": "请选择本机安装包，等待校验并按原厂向导提示完成安装…",
+      "apps": "将启动通过验证的 aTrust 原厂卸载程序。若无法确认，将打开 Windows「已安装的应用」，请在其中手动完成卸载，返回后刷新。",
+      "sshClient": "将安装 Windows 共享的 OpenSSH 客户端可选功能。可能需要管理员授权或重新启动系统。",
+      "sshServer": "将安装 Windows 共享的 OpenSSH 服务端。Windows 会创建并启用 SSH 默认入站防火墙规则，卸载后规则可能保留。RelayPilot 不会主动启动 SSH 服务。",
+      "windowsUpdate": "将打开 Windows 更新设置。请在系统中检查并安装适用的 OpenSSH 更新，返回后刷新本机状态。",
+      "removeSsh": "将移除 Windows 共享的 OpenSSH 客户端。请先撤销配对、关闭 SSH 和 SFTP 会话并停止 SSH 服务。自定义安装请通过原安装方式管理。",
+      "removeServer": "将移除 Windows 共享的 OpenSSH 服务端，默认入站防火墙规则可能保留。请先撤销配对、关闭会话并停止 SSH 服务。自定义服务请通过原安装方式管理。",
+      "removeShared": "卸载共享组件可能影响其他应用和用户，并中断正在使用的连接。请先保存工作。",
+      "removeExtension": "移除扩展可能中断其他 VS Code 窗口中的远程开发会话。",
+      "wait": "正在处理，请留意系统窗口中的提示…",
+      "portalUpdate": "确认后先核对南大门户与本机版本。仅在有新版时下载安装包，无法比较时停止更新。请使用校外网络，或选择本地安装包。",
+      "portalUpdateWait": "正在检查版本。有新版时会下载并校验安装包，请留意安装向导和 Windows 授权提示…",
+      "extensionUpdate": "将核对当前用户默认配置中的 Remote - SSH 版本。只有发现与本机 VS Code 兼容的较新稳定版时才下载。请以普通用户身份运行 RelayPilot，更新后可能需要重新加载编辑器。"
+    },
+    "outcome": {
+      "completed": "已完成，并已复查本机状态。",
+      "restartRequired": "需要重启 Windows。重启后请刷新确认组件状态。",
+      "cancelled": "操作已取消。",
+      "openedSettings": "已打开 Windows 设置。请在系统中完成操作，返回后点击「刷新」。",
+      "upToDate": "没有适用的更新。",
+      "unverified": "复查时无法确认预期变化。请检查本机状态后刷新。"
+    },
+    "checking": "正在检查…",
+    "check": "检查更新",
+    "groups": {
+      "network": "网络接入",
+      "terminal": "远程终端",
+      "editor": "远程开发"
+    },
+    "state": {
+      "installed": "已安装",
+      "missing": "未检测到",
+      "partial": "安装不完整",
+      "unknown": "状态未知"
+    },
+    "running": "运行中",
+    "stopped": "未运行",
+    "noVersion": "版本未知",
+    "name": {
+      "sshClient": "Windows OpenSSH 客户端",
+      "sshServer": "Windows OpenSSH 服务端",
+      "standalone": "OpenSSH 服务端 · 独立版"
+    },
+    "description": {
+      "tailscale": "连接同一虚拟内网中的设备",
+      "campus": "在校外访问南大校园资源",
+      "sshClient": "从本机发起 SSH 连接",
+      "sshServer": "接收远程连接，配对时按需安装",
+      "code": "用于远程开发的可选编辑器",
+      "extension": "通过 VS Code 连接远程电脑"
+    },
+    "update": {
+      "available": "可更新至 {{version}}",
+      "current": "已是最新版本",
+      "ahead": "本机版本高于稳定版 {{version}}",
+      "unknown": "官方稳定版 {{version}}",
+      "unavailable": "暂时无法获取官方版本"
+    },
+    "action": {
+      "campus": "南大门户",
+      "tailscale": "官方下载",
+      "ssh": "微软指南",
+      "pair": "前往配对",
+      "code": "官方下载",
+      "extension": "扩展市场",
+      "install": "安装",
+      "update": "更新",
+      "uninstall": "卸载",
+      "installPackage": "从安装包安装",
+      "updatePackage": "从安装包更新",
+      "windowsUpdate": "Windows 更新"
+    },
+    "campusUpdate": {
+      "available": "南大门户有新版 {{version}}",
+      "current": "已是南大门户最新版本",
+      "ahead": "本机版本高于南大门户版本 {{version}}",
+      "unknown": "南大门户版本 {{version}}",
+      "unavailable": "暂时无法获取南大门户版本，请在校外网络重试"
+    },
+    "sshUpdate": {
+      "checking": "正在查询 Windows 更新…",
+      "available": "Windows 更新中有适用的 OpenSSH 更新",
+      "notListed": "未单独列出更新，仍可能随系统更新",
+      "unavailable": "无法查询 OpenSSH 更新，请在 Windows 更新中查看"
+    },
+    "extensionUpdate": {
+      "available": "可更新至兼容稳定版 {{version}}",
+      "current": "已是最新兼容稳定版",
+      "ahead": "本机版本高于兼容稳定版 {{version}}",
+      "unknown": "兼容稳定版 {{version}}",
+      "unavailable": "无法确认兼容的扩展版本，请检查网络或更新 VS Code"
+    }
+  },
   "mesh": {
     "state": {
       "missing": "尚未安装 Tailscale",
@@ -75,7 +287,7 @@
       "stopped": "已停止",
       "missing": "未安装"
     },
-    "confirmInstall": "RelayPilot 将下载官方 Tailscale 安装包，验证签名后安装 Windows 服务。请在系统提示时允许管理员授权。完成后，两台电脑需要登录同一 Tailscale 网络。",
+    "confirmInstall": "内置安装流程使用 Tailscale {{version}}，可能与官网最新版不同。RelayPilot 将下载官方安装包，验证签名后安装 Windows 服务。请在系统提示时允许管理员授权。完成后，两台电脑需要登录同一 Tailscale 网络。",
     "installing": "正在下载、验证并安装 Tailscale，请留意 Windows 授权提示。",
     "confirmIsolate": "关闭 Tailscale 对 DNS 和子网路由的接管，让订阅代理和南大 VPN 继续管理这些设置。依赖 Tailscale 内部域名或子网的连接可能中断。",
     "pairing": {

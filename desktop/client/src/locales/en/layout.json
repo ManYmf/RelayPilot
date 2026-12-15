@@ -2,15 +2,22 @@
   "components": {
     "navigation": {
       "tabs": {
-        "home": "Home",
+        "home": "Overview",
         "proxies": "Proxies",
         "profiles": "Profiles",
         "connections": "Connections",
         "mesh": "Private network",
-        "rules": "Rules",
+        "campus": "NJU VPN",
+        "components": "Components",
+        "tasks": "Tasks",
+        "rules": "Routing",
         "logs": "Logs",
-        "unlock": "Test",
-        "settings": "Settings"
+        "unlock": "Access tests",
+        "settings": "Settings",
+        "workspace": "Workspaces",
+        "scenes": "Scenes",
+        "diagnostics": "Diagnostics",
+        "strategy": "Smart routing"
       },
       "menu": {
         "reorderMode": "Menu reorder mode",

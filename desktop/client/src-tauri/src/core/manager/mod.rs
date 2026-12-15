@@ -190,6 +190,9 @@ impl CoreManager {
         let mut startup_error = self.startup_error.lock();
         self.run_state.core_started(mode);
         *startup_error = None;
+        drop(startup_error);
+        #[cfg(windows)]
+        crate::cmd::site_usage::wake();
     }
 
     /// The Core is no longer running, for any reason.

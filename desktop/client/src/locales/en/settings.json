@@ -532,7 +532,7 @@
         "applied": "Settings Applied",
         "invalidRouteExcludeAddress": "Please enter a valid CIDR block",
         "routeExcludeAddressHint": "Only IPv4/IPv6 CIDR is supported, such as 192.168.0.0/16 or fd00::/8",
-        "bypassAppsHint": "Selected executables or app folders route directly (DIRECT) when TUN mode is enabled",
+        "bypassAppsHint": "In TUN rule mode, listed apps use DIRECT unless a mesh protection or a custom profile rule matches first. Enter one process name, executable path or directory per line.",
         "noRunningApps": "No running desktop apps detected"
       }
     },

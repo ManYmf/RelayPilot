@@ -1,6 +1,7 @@
 mod quality;
 
 use crate::cmd::switch_history::{ProbeEvidence, SwitchEvent, SwitchReason, record_switch};
+use crate::network::control::LineStrategy;
 use crate::{
     cmd::{get_proxy_view, sync_tray_proxy_selection},
     config::{
@@ -17,7 +18,7 @@ use crate::{
 };
 use clash_verge_draft::SharedDraft;
 use futures::future::join_all;
-use quality::{Cadence, Probe, Quality, worthwhile};
+use quality::{Cadence, LineQuality, Probe, Quality, worthwhile};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -46,12 +47,14 @@ struct Target {
     profiles: SharedDraft<IProfiles>,
     runtime: SharedDraft<IRuntime>,
     core_generation: u64,
+    strategy: LineStrategy,
 }
 
 impl Target {
     fn same_route(&self, other: &Self) -> bool {
         self.uid == other.uid
             && self.group == other.group
+            && self.strategy == other.strategy
             && self.core_generation == other.core_generation
             && Arc::ptr_eq(&self.runtime, &other.runtime)
     }
@@ -73,6 +76,7 @@ async fn target() -> Option<Target> {
         group: group.to_owned(),
         profiles,
         runtime: Config::runtime().await.data_arc(),
+        strategy: Config::verge().await.data_arc().relay_strategy.unwrap_or_default(),
         core_generation: CoreManager::global().current_core_readiness_generation()?,
     })
 }
@@ -191,7 +195,14 @@ fn evidence(initial: Probe, confirm: Probe, quality: &Quality, now: Instant) -> 
 }
 
 impl Monitor {
-    async fn choose(&mut self, mihomo: &Mihomo, members: &Members, urls: [&str; 2], baseline: Probe) -> Option<Choice> {
+    async fn choose(
+        &mut self,
+        mihomo: &Mihomo,
+        members: &Members,
+        urls: [&str; 2],
+        baseline: Probe,
+        strategy: LineStrategy,
+    ) -> Option<Choice> {
         let Members { current, others } = members;
         if others.is_empty() {
             return None;
@@ -221,7 +232,7 @@ impl Monitor {
             if !outage && !quality.eligible() {
                 continue;
             }
-            if let Some(score) = quality.score(now) {
+            if let Some(score) = quality.score(now, strategy) {
                 let rank = (!quality.eligible(), score);
                 if best.as_ref().is_none_or(|(_, _, prev)| rank < *prev) {
                     best = Some((node, sample, rank));
@@ -232,7 +243,7 @@ impl Monitor {
         if self
             .history
             .get(current)?
-            .score(now)
+            .score(now, strategy)
             .is_some_and(|old| !worthwhile(old, score))
         {
             return None;
@@ -246,7 +257,9 @@ impl Monitor {
         let reason = match (baseline.cost(), a.cost(), b.cost()) {
             (None, None, Some(_)) => SwitchReason::Failover,
             (Some(_), Some(a), Some(b))
-                if next_q.eligible() && worthwhile(a, b) && worthwhile(current_q.score(now)?, next_q.score(now)?) =>
+                if next_q.eligible()
+                    && worthwhile(a, b)
+                    && worthwhile(current_q.score(now, strategy)?, next_q.score(now, strategy)?) =>
             {
                 SwitchReason::Improvement
             }
@@ -338,6 +351,7 @@ async fn select_and_record(mihomo: &Mihomo, live: &Members, previous: &Node, nex
 }
 
 struct Health {
+    quality: Option<LineQuality>,
     target: Target,
     members: Members,
     sample: Probe,
@@ -355,6 +369,9 @@ impl Health {
 #[derive(serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RelayMonitorStatus {
+    strategy: LineStrategy,
+    quality: Option<LineQuality>,
+    survey_seconds: Option<u32>,
     profile_uid: Option<String>,
     group: Option<String>,
     stage: RelayMonitorStage,
@@ -395,6 +412,9 @@ pub async fn get_relay_monitor_status() -> RelayMonitorStatus {
         RelayMonitorStage::Waiting
     };
     RelayMonitorStatus {
+        strategy: Config::verge().await.data_arc().relay_strategy.unwrap_or_default(),
+        quality: live.and_then(|h| h.quality),
+        survey_seconds: live.map(|h| h.interval.as_secs() as u32),
         profile_uid: uid.map(ToString::to_string),
         group,
         stage,
@@ -421,6 +441,7 @@ async fn health_loop(
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut previous: Option<Arc<Health>> = None;
     let mut cadence = Cadence::default();
+    let mut quality = Quality::default();
     loop {
         tick.tick().await;
         if Handle::global().is_exiting() {
@@ -432,6 +453,7 @@ async fn health_loop(
                 .is_some_and(|old| old.target.same_route(&t) && old.members.current == m.current);
             if !same_node {
                 cadence = Cadence::default();
+                quality = Quality::default();
             }
             let at = Instant::now();
             let (gap, urgent) = cadence.observe(at, sample.primary);
@@ -439,7 +461,15 @@ async fn health_loop(
                 && sample.primary.is_none()
                 && sample.secondary.is_some()
                 && previous.as_ref().is_some_and(|old| old.sample.primary.is_none());
+            quality.observe(at, sample);
+            // Only reduce routine candidate surveys. Keep live checks and urgent failover.
+            let gap = if t.strategy == LineStrategy::Economy && !urgent && sample.secondary.is_some() {
+                gap * 2
+            } else {
+                gap
+            };
             Arc::new(Health {
+                quality: quality.snapshot(at, t.strategy),
                 target: t,
                 members: m,
                 sample,
@@ -458,7 +488,13 @@ async fn health_loop(
 
 async fn compare(state: &mut Monitor, health: &Health) {
     if let Some(choice) = state
-        .choose(Handle::mihomo(), &health.members, [PRIMARY, SECONDARY], health.sample)
+        .choose(
+            Handle::mihomo(),
+            &health.members,
+            [PRIMARY, SECONDARY],
+            health.sample,
+            health.target.strategy,
+        )
         .await
     {
         apply(&health.target, &health.members.current, choice).await;
@@ -557,6 +593,7 @@ mod tests {
                     profiles: Arc::clone(&profiles),
                     runtime: Arc::clone(&runtime),
                     core_generation: 1,
+                    strategy: LineStrategy::Balanced,
                 },
                 Members {
                     current: Node {
@@ -631,7 +668,9 @@ mod tests {
             .entry(before.current.clone())
             .or_default()
             .observe(Instant::now(), baseline);
-        let choice = state.choose(&core, &before, urls, baseline).await;
+        let choice = state
+            .choose(&core, &before, urls, baseline, LineStrategy::Balanced)
+            .await;
         if std::env::var("POLICYDESK_TEST_EXPECT").unwrap() == "unchanged" {
             assert!(choice.is_none());
             assert_eq!(read().await.current, before.current);
@@ -667,6 +706,7 @@ mod tests {
             profiles: Arc::new(Box::default()),
             runtime: Arc::new(Box::default()),
             core_generation: 3,
+            strategy: LineStrategy::Balanced,
         };
         let before = make();
         let mut after = make();
@@ -676,6 +716,9 @@ mod tests {
         assert!(!before.same_round(&after));
         after.profiles = Arc::clone(&before.profiles);
         assert!(before.same_round(&after));
+        after.strategy = LineStrategy::Stable;
+        assert!(!before.same_round(&after));
+        after.strategy = LineStrategy::Balanced;
         after.core_generation += 2;
         assert!(!before.same_round(&after));
     }

@@ -17,6 +17,7 @@ import {
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { TaskCenterButton } from '@/components/shared/task-center-button'
 import type { MeshSetupStatus, MeshSnapshot } from '@/services/bindings'
 
 import type { SetupRequest, useMeshSetup } from './use-mesh-setup'
@@ -347,6 +348,7 @@ export function MeshSetupDialog({
         </Stack>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+        {inProgress && !busy && stage !== 'verify' && <TaskCenterButton />}
         {!inProgress && (
           <Button disabled={busy} onClick={close}>
             {t(status ? 'shared.actions.close' : 'shared.actions.cancel')}

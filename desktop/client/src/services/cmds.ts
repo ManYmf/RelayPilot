@@ -8,6 +8,7 @@ import { commands } from './bindings'
 import type {
   DownloadEvent,
   JsonValue,
+  TunSettings,
   ListenerProbe,
   ProxyPortSettings,
   UnlockItem,
@@ -34,11 +35,16 @@ export async function copyClashEnv() {
   return commands.copyClashEnv()
 }
 
-export type { RelayProxyOwner, TunBypassApp } from './bindings'
+export type { RelayProxyOwner, TunBypassApp, TunSettings } from './bindings'
 
 export const getRelayProxyOwner = () => commands.getRelayProxyOwner()
 
 export const listTunBypassApps = () => commands.listTunBypassApps()
+
+export const getTunSettings = () => commands.getTunSettings()
+
+export const saveTunSettings = (expected: TunSettings, settings: TunSettings) =>
+  commands.saveTunSettings(expected, settings)
 
 export async function getProfiles(): Promise<IProfilesConfig> {
   return commands.getProfiles()
@@ -552,7 +558,22 @@ export async function checkMediaUnlockItem(name: string) {
   return commands.checkMediaUnlockItem(name)
 }
 
+export const getExternalComponents = commands.getExternalComponents
+export const checkComponentUpdates = commands.checkComponentUpdates
+export const checkWindowsSshUpdates = commands.checkWindowsSshUpdates
+export const manageExternalComponent = commands.manageExternalComponent
+export const getNetworkControls = commands.getNetworkControls
+export const applyNetworkChange = commands.applyNetworkChange
+export const takeSceneRequest = commands.takeSceneRequest
+export const networkContext = commands.networkContext
+export const diagnoseDns = commands.diagnoseDns
+export const previewVisualRoutes = commands.previewVisualRoutes
+export const saveVisualRoutes = commands.saveVisualRoutes
+export const openRemoteProject = commands.openRemoteProject
+export const getNetworkOverview = commands.getNetworkOverview
 export const getCampusStatus = commands.getCampusStatus
+export const getCampusRoute = commands.getCampusRoute
+export const openCampusClient = commands.openCampusClient
 export const setCampusEnabled = commands.setCampusEnabled
 export const meshSnapshot = commands.meshSnapshot
 export const meshSetup = commands.meshSetup

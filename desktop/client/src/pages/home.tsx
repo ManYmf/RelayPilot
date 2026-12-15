@@ -2,45 +2,45 @@ import {
   DnsOutlined,
   HelpOutlineRounded,
   HistoryEduOutlined,
-  HubOutlined,
   RouterOutlined,
   SettingsOutlined,
   SpeedOutlined,
 } from '@mui/icons-material'
 import {
   Box,
-  Button,
-  Checkbox,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  FormControlLabel,
-  FormGroup,
-  Grid,
+  ToggleButton,
+  ToggleButtonGroup,
   IconButton,
   Skeleton,
   Tooltip,
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import { Suspense, lazy, useCallback, useMemo, useState } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
 
 import { BasePage } from '@/components/base'
 import { ClashModeCard } from '@/components/home/clash-mode-card'
 import { CurrentProxyCard } from '@/components/home/current-proxy-card'
 import { EnhancedCard } from '@/components/home/enhanced-card'
 import { EnhancedTrafficStats } from '@/components/home/enhanced-traffic-stats'
+import { HealthCard } from '@/components/home/health-card'
+import { HomeLayoutEditor } from '@/components/home/home-layout-editor'
 import { HomeProfileCard } from '@/components/home/home-profile-card'
 import { ProxyTunCard } from '@/components/home/proxy-tun-card'
 import { RelayOverview } from '@/components/home/relay-overview'
 import { RelaySwitchHistory } from '@/components/home/relay-switch-history'
+import { WorkspaceCard } from '@/components/home/workspace-card'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useVerge } from '@/hooks/use-verge'
 import { entry_lightweight_mode } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
+import {
+  homeLayout,
+  type ModuleId,
+  saveHomeLayout,
+  visibleModules,
+} from '@/utils/home-layout'
 import { openExternalUrl } from '@/utils/open-external-url'
 
 const preloadTestCard = () =>
@@ -65,279 +65,86 @@ const LazyIpInfoCard = lazy(preloadIpInfoCard)
 const LazyClashInfoCard = lazy(preloadClashInfoCard)
 const LazySystemInfoCard = lazy(preloadSystemInfoCard)
 
-// Used by bootstrap to initiate optional card imports without blocking render.
-// eslint-disable-next-line react-refresh/only-export-components
-export const preloadHomePageCards = () =>
-  Promise.all([
-    preloadTestCard().catch(() => {}),
-    preloadIpInfoCard().catch(() => {}),
-    preloadClashInfoCard().catch(() => {}),
-    preloadSystemInfoCard().catch(() => {}),
-  ])
-
-// 定义首页卡片设置接口
-interface HomeCardsSettings {
-  profile: boolean
-  proxy: boolean
-  network: boolean
-  mode: boolean
-  traffic: boolean
-  info: boolean
-  clashinfo: boolean
-  systeminfo: boolean
-  test: boolean
-  ip: boolean
-  [key: string]: boolean
-}
-
-const DEFAULT_HOME_CARDS: HomeCardsSettings = {
-  info: false,
-  profile: true,
-  proxy: true,
-  network: true,
-  mode: true,
-  traffic: true,
-  clashinfo: false,
-  systeminfo: false,
-  test: false,
-  ip: false,
-}
-
-const serializeCardFlags = (cards: HomeCardsSettings) =>
-  Object.keys(cards)
-    .sort()
-    .map((key) => `${key}:${cards[key] ? 1 : 0}`)
-    .join('|')
-
-// 首页设置对话框组件接口
-interface HomeSettingsDialogProps {
-  onClose: () => void
-  homeCards: HomeCardsSettings
-}
-
-// 首页设置对话框组件
-const HomeSettingsDialog = ({
-  onClose,
-  homeCards,
-}: HomeSettingsDialogProps) => {
-  const { t } = useTranslation()
-  const [cards, setCards] = useState<HomeCardsSettings>(homeCards)
-  const { patchVerge } = useVerge()
-
-  const handleToggle = (key: string) => {
-    setCards((prev: HomeCardsSettings) => ({
-      ...prev,
-      [key]: !prev[key],
-    }))
-  }
-
-  const handleSave = async () => {
-    await patchVerge({ home_cards: cards })
-    onClose()
-  }
-
-  return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{t('home.page.settings.title')}</DialogTitle>
-      <DialogContent>
-        <FormGroup>
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.profile || false}
-                onChange={() => handleToggle('profile')}
-              />
-            }
-            label={t('home.page.settings.cards.profile')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.proxy || false}
-                onChange={() => handleToggle('proxy')}
-              />
-            }
-            label={t('home.page.settings.cards.currentProxy')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.network || false}
-                onChange={() => handleToggle('network')}
-              />
-            }
-            label={t('home.page.settings.cards.network')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.mode || false}
-                onChange={() => handleToggle('mode')}
-              />
-            }
-            label={t('home.page.settings.cards.proxyMode')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.traffic || false}
-                onChange={() => handleToggle('traffic')}
-              />
-            }
-            label={t('home.page.settings.cards.traffic')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.test || false}
-                onChange={() => handleToggle('test')}
-              />
-            }
-            label={t('home.page.settings.cards.tests')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.ip || false}
-                onChange={() => handleToggle('ip')}
-              />
-            }
-            label={t('home.page.settings.cards.ip')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.clashinfo || false}
-                onChange={() => handleToggle('clashinfo')}
-              />
-            }
-            label={t('home.page.settings.cards.clashInfo')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.systeminfo || false}
-                onChange={() => handleToggle('systeminfo')}
-              />
-            }
-            label={t('home.page.settings.cards.systemInfo')}
-          />
-        </FormGroup>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>{t('shared.actions.cancel')}</Button>
-        <Button onClick={handleSave} color="primary">
-          {t('shared.actions.save')}
-        </Button>
-      </DialogActions>
-    </Dialog>
-  )
-}
-
 const HomePage = () => {
   const { t } = useTranslation()
-  const navigate = useNavigate()
-  const { verge } = useVerge()
+  const { verge, patchVerge } = useVerge()
   const { current, mutateProfiles } = useProfiles()
-
-  // 设置弹窗的状态
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const homeCards = homeLayout(verge?.home_cards)
+  const toggleMode = useLockFn(async () => {
+    try {
+      await patchVerge({
+        home_cards: saveHomeLayout(verge?.home_cards, {
+          ...homeCards,
+          compact: !homeCards.compact,
+        }),
+      })
+    } catch (error) {
+      showNotice.error(error)
+    }
+  })
 
-  // 卡片显示状态
-  const homeCards =
-    (verge?.home_cards as HomeCardsSettings | undefined) ?? DEFAULT_HOME_CARDS
-
-  // 文档链接函数
   const toGithubDoc = useLockFn(() =>
     openExternalUrl('https://clash-verge-rev.github.io/index.html').catch(
       showNotice.error,
     ),
   )
 
-  // 新增：打开设置弹窗
-  const openSettings = useCallback(() => {
-    setSettingsOpen(true)
-  }, [])
-
-  const renderCard = useCallback(
-    (cardKey: string, component: React.ReactNode, size: number = 6) => {
-      if (!homeCards[cardKey]) return null
-
-      return (
-        <Grid size={size} key={cardKey}>
-          {component}
-        </Grid>
-      )
-    },
-    [homeCards],
-  )
-
-  const criticalCards = useMemo(
-    () => [
-      renderCard('proxy', <CurrentProxyCard />),
-      renderCard(
-        'profile',
-        <HomeProfileCard current={current} onProfileUpdated={mutateProfiles} />,
-      ),
-      renderCard('network', <NetworkSettingsCard />),
-      renderCard('mode', <ClashModeEnhancedCard />),
-    ],
-    [current, mutateProfiles, renderCard],
-  )
-
-  const nonCriticalCards = useMemo(
-    () => [
-      renderCard(
-        'traffic',
-        <EnhancedCard
-          title={t('home.page.cards.trafficStats')}
-          icon={<SpeedOutlined />}
-          iconColor="secondary"
-        >
-          <EnhancedTrafficStats />
-        </EnhancedCard>,
-        12,
-      ),
-      renderCard(
-        'test',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
-          <LazyTestCard />
-        </Suspense>,
-      ),
-      renderCard(
-        'ip',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
-          <LazyIpInfoCard />
-        </Suspense>,
-      ),
-      renderCard(
-        'clashinfo',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
-          <LazyClashInfoCard />
-        </Suspense>,
-      ),
-      renderCard(
-        'systeminfo',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
-          <LazySystemInfoCard />
-        </Suspense>,
-      ),
-    ],
-    [t, renderCard],
-  )
+  const content: Record<ModuleId, React.ReactNode> = {
+    workspace: <WorkspaceCard />,
+    health: <HealthCard />,
+    network: <NetworkSettingsCard />,
+    mode: <ClashModeEnhancedCard />,
+    proxy: <CurrentProxyCard />,
+    profile: (
+      <HomeProfileCard current={current} onProfileUpdated={mutateProfiles} />
+    ),
+    traffic: (
+      <EnhancedCard
+        title={t('home.page.cards.trafficStats')}
+        icon={<SpeedOutlined />}
+        iconColor="secondary"
+      >
+        <EnhancedTrafficStats />
+      </EnhancedCard>
+    ),
+    history: <RelaySwitchHistory />,
+    test: <LazyTestCard />,
+    ip: <LazyIpInfoCard />,
+    clashinfo: <LazyClashInfoCard />,
+    systeminfo: <LazySystemInfoCard />,
+  }
   return (
     <BasePage
-      title={t('home.page.title')}
-      contentStyle={{ padding: 2 }}
+      title={t('layout.components.navigation.tabs.home')}
+      contentStyle={{
+        padding: '4px 8px 18px',
+        containerType: 'inline-size',
+        boxSizing: 'border-box',
+      }}
       header={
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
-          <Button
-            startIcon={<HubOutlined />}
+          <ToggleButtonGroup
+            exclusive
             size="small"
-            onClick={() => navigate('/mesh')}
+            value={homeCards.compact ? 'compact' : 'pro'}
+            sx={{
+              mr: 1,
+              '& button': {
+                py: 0.4,
+                px: 1.25,
+                textTransform: 'none',
+                fontSize: 12,
+              },
+            }}
+            onChange={(_, value) => {
+              if (value) void toggleMode()
+            }}
+            aria-label={t('center.home.mode')}
           >
-            {t('layout.components.navigation.tabs.mesh')}
-          </Button>
+            <ToggleButton value="compact">{t('center.compact')}</ToggleButton>
+            <ToggleButton value="pro">{t('center.pro')}</ToggleButton>
+          </ToggleButtonGroup>
           <Tooltip title={t('home.page.tooltips.lightweightMode')} arrow>
             <IconButton
               onClick={async () =>
@@ -358,27 +165,49 @@ const HomePage = () => {
             </IconButton>
           </Tooltip>
           <Tooltip title={t('home.page.tooltips.settings')} arrow>
-            <IconButton onClick={openSettings} size="small" color="inherit">
+            <IconButton
+              onClick={() => setSettingsOpen(true)}
+              aria-label={t('center.home.layout')}
+              size="small"
+              color="inherit"
+            >
               <SettingsOutlined />
             </IconButton>
           </Tooltip>
         </Box>
       }
     >
-      <RelayOverview />
-      <RelaySwitchHistory />
-      <Grid container spacing={1.5} columns={{ xs: 6, sm: 6, md: 12 }}>
-        {criticalCards}
-
-        {nonCriticalCards}
-      </Grid>
-
-      {/* 首页设置弹窗 */}
+      <RelayOverview
+        pinCampus={!!homeCards.pinCampus}
+        pinMesh={!!homeCards.pinMesh}
+      />
+      <Box
+        sx={{
+          display: 'grid',
+          gap: 1.5,
+          gridTemplateColumns: 'repeat(2,minmax(0,1fr))',
+        }}
+      >
+        {visibleModules(homeCards).map((id) => (
+          <Box
+            key={id}
+            sx={{
+              minWidth: 0,
+              gridColumn: homeCards.wide.includes(id) ? '1 / -1' : 'auto',
+              '@container (max-width:640px)': { gridColumn: '1 / -1' },
+              '& > .MuiPaper-root': { height: '100%', boxSizing: 'border-box' },
+            }}
+          >
+            <Suspense fallback={<Skeleton height={144} variant="rounded" />}>
+              {content[id]}
+            </Suspense>
+          </Box>
+        ))}
+      </Box>
       {settingsOpen && (
-        <HomeSettingsDialog
-          key={serializeCardFlags(homeCards)}
-          onClose={() => setSettingsOpen(false)}
-          homeCards={homeCards}
+        <HomeLayoutEditor
+          initial={homeCards}
+          close={() => setSettingsOpen(false)}
         />
       )}
     </BasePage>

@@ -107,31 +107,7 @@ fn parse_status(raw: &Value) -> Result<Status, String> {
 }
 
 #[cfg(windows)]
-fn machine_directory(key: &str, value: &str) -> Result<PathBuf, String> {
-    use winreg::{RegKey, enums::HKEY_LOCAL_MACHINE};
-    RegKey::predef(HKEY_LOCAL_MACHINE)
-        .open_subkey(key)
-        .and_then(|key| key.get_value::<String, _>(value))
-        .ok()
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .ok_or_else(|| "Windows installation directory unavailable".into())
-}
-
-#[cfg(windows)]
-pub(super) fn windows_dir() -> Result<PathBuf, String> {
-    machine_directory(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "SystemRoot")
-}
-
-#[cfg(windows)]
-pub(super) fn program_files() -> Result<PathBuf, String> {
-    machine_directory(r"SOFTWARE\Microsoft\Windows\CurrentVersion", "ProgramFilesDir")
-}
-
-#[cfg(windows)]
-fn tailscale() -> Result<PathBuf, String> {
-    Ok(program_files()?.join(r"Tailscale\tailscale.exe"))
-}
+use crate::components::paths::{self, tailscale};
 
 #[cfg(not(windows))]
 fn tailscale() -> Result<PathBuf, String> {
@@ -222,7 +198,7 @@ fn auth_url(value: &str, server: &Url) -> Option<Url> {
 
 #[cfg(windows)]
 fn browse(url: &str) -> Result<(), String> {
-    hidden(&windows_dir()?.join("explorer.exe"))
+    hidden(&paths::windows_dir()?.join("explorer.exe"))
         .arg(url)
         .kill_on_drop(false)
         .spawn()
@@ -236,7 +212,7 @@ fn browse(_: &str) -> Result<(), String> {
 }
 
 async fn login(exe: &Path, server: Option<&str>) -> Result<(), String> {
-    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::io::{AsyncBufReadExt as _, BufReader};
     let server = server.filter(|s| !s.is_empty());
     let origin = server_url(server.unwrap_or("https://login.tailscale.com")).ok_or("Invalid HTTPS control server")?;
     if status().await?.state != "login" {
@@ -302,7 +278,7 @@ fn read_preferences(bytes: &[u8]) -> Result<Preferences, String> {
 }
 
 impl Preferences {
-    fn needs_isolation(&self) -> bool {
+    const fn needs_isolation(&self) -> bool {
         self.routes || self.dns
     }
 
@@ -409,7 +385,6 @@ pub fn valid_username(username: &str) -> bool {
 #[cfg(windows)]
 fn code_path() -> Result<PathBuf, String> {
     use deelevate::{PrivilegeLevel, Token};
-    use winreg::{RegKey, enums::HKEY_CLASSES_ROOT};
 
     // A per-user protocol handler must never be started as administrator.
     if !matches!(
@@ -418,50 +393,93 @@ fn code_path() -> Result<PathBuf, String> {
     ) {
         return Err("Start RelayPilot without elevation to open VS Code.".into());
     }
-    let registered = RegKey::predef(HKEY_CLASSES_ROOT)
-        .open_subkey(r"vscode\shell\open\command")
-        .and_then(|key| key.get_value::<String, _>(""))
-        .ok()
-        .and_then(|s| s.strip_prefix('"')?.split_once('"').map(|(exe, _)| PathBuf::from(exe)));
-    [
-        registered,
-        Some(program_files()?.join(r"Microsoft VS Code\Code.exe")),
-        dirs::data_local_dir().map(|p| p.join(r"Programs\Microsoft VS Code\Code.exe")),
-    ]
-    .into_iter()
-    .flatten()
-    .find(|path| {
-        path.is_absolute()
-            && !path.as_os_str().to_string_lossy().starts_with(r"\\")
-            && path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.eq_ignore_ascii_case("Code.exe"))
-            && path.is_file()
-    })
-    .ok_or_else(|| "Install Visual Studio Code and its Remote - SSH extension.".into())
+    paths::vscode().ok_or_else(|| "Install Visual Studio Code and its Remote - SSH extension.".into())
+}
+
+// A project is a single absolute remote folder, never an option, URI or UNC path.
+pub(super) fn project_folder(value: &str) -> Result<String, String> {
+    let path = value.replace('\\', "/");
+    let drive = path.as_bytes().get(1..3) == Some(b":/") && path.as_bytes()[0].is_ascii_alphabetic();
+    let body = if drive { &path[2..] } else { path.as_str() };
+    if path.len() > 512
+        || !body.starts_with('/')
+        || body.starts_with("//")
+        || path.chars().any(char::is_control)
+        || path.trim() != path
+        || body.contains([':', '*', '?', '"', '|', '<', '>'])
+        || body
+            .split('/')
+            .any(|s| s == "." || s == ".." || s.ends_with(' ') || s.ends_with('.'))
+    {
+        return Err("Use an absolute remote folder path".into());
+    }
+    Ok(path)
+}
+
+// A --folder-uri argument keeps VS Code from resolving POSIX paths against
+// the local Windows drive or treating a dotted folder as a file.
+#[cfg(any(windows, test))]
+fn project_uri(authority: &str, folder: &str) -> Result<String, String> {
+    use std::fmt::Write as _;
+    let path = project_folder(folder)?;
+    let mut uri = format!("vscode-remote://{authority}/");
+    for byte in path.trim_start_matches('/').bytes() {
+        if byte.is_ascii_alphanumeric() || b"/:-._~".contains(&byte) {
+            uri.push(byte as char);
+        } else {
+            let _ = write!(uri, "%{byte:02X}");
+        }
+    }
+    Ok(uri)
 }
 
 #[cfg(windows)]
-fn launch_session(kind: &str, ip: IpAddr, user: &str, credentials: Option<super::Credentials>) -> Result<(), String> {
-    use std::{os::windows::process::CommandExt, process::Command as StdCommand};
+fn launch_session(
+    kind: &str,
+    ip: IpAddr,
+    user: &str,
+    credentials: Option<super::Credentials>,
+    folder: Option<&str>,
+) -> Result<(), String> {
+    use std::{os::windows::process::CommandExt as _, process::Command as StdCommand};
     use windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
 
     if kind == "code" {
-        let authority = format!("ssh-remote+{user}@{ip}");
-        return StdCommand::new(code_path()?)
-            .env_remove("ELECTRON_RUN_AS_NODE")
-            .args(["--new-window", "--remote", &authority])
+        let host = if ip.is_ipv6() {
+            format!("[{ip}]")
+        } else {
+            ip.to_string()
+        };
+        let authority = format!("ssh-remote+{user}@{host}");
+        let mut cmd = StdCommand::new(code_path()?);
+        cmd.env_remove("ELECTRON_RUN_AS_NODE").arg("--new-window");
+        if let Some(path) = folder {
+            cmd.arg("--folder-uri").arg(project_uri(&authority, path)?);
+        } else {
+            cmd.args(["--remote", &authority]);
+        }
+        return cmd
             .spawn()
             .map(|_| ())
             .map_err(|_| "Cannot start Visual Studio Code".into());
     }
-    let tools = windows_dir()?.join(r"System32\OpenSSH");
-    let ssh = tools.join("ssh.exe");
+    if kind == "rdp" {
+        let host = if ip.is_ipv6() {
+            format!("[{ip}]")
+        } else {
+            ip.to_string()
+        };
+        return StdCommand::new(paths::system_dir()?.join("mstsc.exe"))
+            .arg(format!("/v:{host}"))
+            .spawn()
+            .map(|_| ())
+            .map_err(|_| "Remote Desktop is unavailable".into());
+    }
+    let ssh = paths::ssh()?;
     let mut cmd = match kind {
         "ssh" => StdCommand::new(&ssh),
         "sftp" => {
-            let mut sftp = StdCommand::new(tools.join("sftp.exe"));
+            let mut sftp = StdCommand::new(ssh.with_file_name("sftp.exe"));
             sftp.arg("-S").arg(&ssh);
             sftp
         }
@@ -503,30 +521,61 @@ pub(super) async fn launch(
     ip: &str,
     username: &str,
     credentials: Option<super::Credentials>,
+    folder: Option<String>,
 ) -> Result<(), String> {
     let ip = mesh_ip(ip).ok_or("Invalid mesh IP")?;
-    if !valid_username(username) {
+    if kind != "rdp" && !valid_username(username) {
         return Err("Enter a valid SSH username.".into());
     }
     #[cfg(windows)]
     {
         let kind = kind.to_owned();
         let user = username.to_owned();
-        tokio::task::spawn_blocking(move || launch_session(&kind, ip, &user, credentials))
+        tokio::task::spawn_blocking(move || launch_session(&kind, ip, &user, credentials, folder.as_deref()))
             .await
             .map_err(|_| "Unable to launch the remote application")?
     }
     #[cfg(not(windows))]
     {
-        let _ = (kind, ip, credentials);
+        let _ = (kind, ip, credentials, folder);
         Err("RelayPilot mesh requires Windows".into())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{auth_url, check_preferences, mesh_ip, parse_ping, parse_status, server_url, valid_username};
+    use super::{
+        auth_url, check_preferences, mesh_ip, parse_ping, parse_status, project_folder, server_url, valid_username,
+    };
     use serde_json::json;
+
+    #[test]
+    fn project_paths_are_data_only() {
+        let authority = "ssh-remote+test@100.64.0.1";
+        assert_eq!(
+            super::project_uri(authority, r"C:\work\a.b #1").unwrap(),
+            "vscode-remote://ssh-remote+test@100.64.0.1/C:/work/a.b%20%231"
+        );
+        assert_eq!(
+            super::project_uri(authority, "/srv/图/%2E").unwrap(),
+            "vscode-remote://ssh-remote+test@100.64.0.1/srv/%E5%9B%BE/%252E"
+        );
+        assert_eq!(project_folder(r"C:\工作区\Project 1").unwrap(), "C:/工作区/Project 1");
+        assert_eq!(project_folder("/srv/my project").unwrap(), "/srv/my project");
+        for path in [
+            "",
+            "--remote=other",
+            "relative",
+            "https://other",
+            "/a/../b",
+            r"\\server\folder",
+            "C:local",
+            "/a\nb",
+            "/x:x",
+        ] {
+            assert!(project_folder(path).is_err(), "{path:?}");
+        }
+    }
 
     #[test]
     fn status_exposes_only_mesh_addresses_and_an_active_path() -> Result<(), String> {

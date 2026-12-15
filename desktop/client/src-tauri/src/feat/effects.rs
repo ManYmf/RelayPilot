@@ -100,6 +100,8 @@ verge_registry! {
     relay_exclude_hong_kong => [ClashConfig];
     relay_exclude_macau => [ClashConfig];
     relay_tun_bypass_apps => [ClashConfig];
+    relay_strategy => NoEffect;
+    relay_visual_rules => [ClashConfig];
     proxy_layout_column => NoEffect;
     test_list => NoEffect;
     auto_log_clean => NoEffect;
@@ -197,7 +199,7 @@ mod tests {
             let mut saved: IVerge = serde_yaml_ng::from_str(&format!("{other}: true"))?;
             for enabled in [true, false] {
                 let patch: IVerge = serde_yaml_ng::from_str(&format!("{field}: {enabled}"))?;
-                assert_eq!(verge_effects(&patch), [Effect::ClashConfig].into_iter().collect());
+                assert_eq!(verge_effects(&patch), std::iter::once(Effect::ClashConfig).collect());
                 saved.patch_config(&patch);
                 let saved = serde_yaml_ng::to_value(&saved)?;
                 assert_eq!(saved[field].as_bool(), Some(enabled));
@@ -219,6 +221,14 @@ mod tests {
         assert_eq!(verge_effects(&clear_patch), Effects::from([Effect::ClashConfig]));
         saved.patch_config(&clear_patch);
         assert_eq!(saved.relay_tun_bypass_apps.as_deref(), Some(&[][..]));
+
+        for bypass in [vec!["tool.exe".into()], vec![]] {
+            let patch = verge_patch(|v| {
+                v.relay_tun_bypass_apps = Some(bypass);
+                v.relay_visual_rules = Some(Default::default());
+            });
+            assert_eq!(verge_effects(&patch), Effects::from([Effect::ClashConfig]));
+        }
         Ok(())
     }
 

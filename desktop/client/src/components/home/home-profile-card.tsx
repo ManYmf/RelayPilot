@@ -282,6 +282,7 @@ export const HomeProfileCard = ({
       await mutate(
         () => updateProfile(current.uid!, current.option ?? undefined),
         {
+          task: 'profileUpdate',
           id: `update-profile:${current.uid}`,
           errorNotice: false,
         },

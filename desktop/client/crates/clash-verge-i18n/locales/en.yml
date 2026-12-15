@@ -60,6 +60,7 @@ launchGuard:
   move: Move
   ok: OK
 tray:
+  scenes: Network scenes…
   dashboard: Dashboard
   ruleMode: Rule Mode
   globalMode: Global Mode

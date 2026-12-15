@@ -1,10 +1,13 @@
 import { showNotice } from '@/services/notice-service'
 import { revalidateQueries } from '@/services/query-client'
+import { beginTask, type CommandTask } from '@/store/tasks'
 
 /** Anything a notice call accepts: translation key, ReactNode, or failure payload. */
 type MutateNoticeInput = Parameters<typeof showNotice.error>[0]
 
 export interface MutateOptions<T> {
+  /** Opt in only for user-initiated work, never for background polling. */
+  task?: CommandTask
   /** Commands with the same identity execute in request order. */
   id: string
   /** Runs after a fulfilled (non-busy) result, e.g. cache merges. */
@@ -37,11 +40,15 @@ export async function mutate<T>(
     release = resolve
   })
   inFlight.set(id, settled)
-  if (previous) await previous
-
+  const task = options.task && beginTask(options.task, !!previous)
   try {
+    if (previous) {
+      await previous
+      task?.start()
+    }
     const value = await invoke()
     if (isBusyOutcome(value)) {
+      task?.finish('busy')
       return { ok: false, value }
     }
     options.onFulfilled?.(value)
@@ -51,8 +58,10 @@ export async function mutate<T>(
     if (options.successNotice !== undefined) {
       showNotice.success(options.successNotice)
     }
+    task?.finish('completed')
     return { ok: true, value }
   } catch (error) {
+    task?.finish('failed')
     if (options.errorNotice !== false) {
       showNotice.error(error)
     }

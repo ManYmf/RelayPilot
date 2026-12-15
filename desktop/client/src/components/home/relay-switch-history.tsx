@@ -173,7 +173,7 @@ export function RelaySwitchHistory() {
       <Paper
         component="section"
         variant="outlined"
-        sx={{ my: 1.5, p: { xs: 1.5, sm: 2 }, borderRadius: 2 }}
+        sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2 }}
       >
         <Stack
           direction="row"
@@ -182,7 +182,11 @@ export function RelaySwitchHistory() {
         >
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <SwapHorizRounded color="primary" fontSize="small" />
-            <Typography component="h2" variant="subtitle1" sx={{ fontWeight: 650 }}>
+            <Typography
+              component="h2"
+              variant="subtitle1"
+              sx={{ fontWeight: 650 }}
+            >
               {t('home.switchHistory.title')}
             </Typography>
           </Stack>

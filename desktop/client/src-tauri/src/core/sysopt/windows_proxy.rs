@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{Context as _, Result};
 use parking_lot::Mutex;
 use std::{
     collections::BTreeMap,
@@ -12,7 +12,13 @@ use tokio::{sync::oneshot, task::JoinHandle};
 use windows_sys::Win32::{
     Foundation::GlobalFree,
     NetworkManagement::Rras::{ERROR_BUFFER_TOO_SMALL, RASENTRYNAMEW, RasEnumEntriesW},
-    Networking::WinInet::*,
+    Networking::WinInet::{
+        INTERNET_OPTION_PER_CONNECTION_OPTION, INTERNET_OPTION_PROXY_SETTINGS_CHANGED, INTERNET_OPTION_REFRESH,
+        INTERNET_PER_CONN_AUTOCONFIG_URL, INTERNET_PER_CONN_FLAGS, INTERNET_PER_CONN_FLAGS_UI,
+        INTERNET_PER_CONN_OPTION_LISTW, INTERNET_PER_CONN_OPTIONW, INTERNET_PER_CONN_PROXY_BYPASS,
+        INTERNET_PER_CONN_PROXY_SERVER, InternetQueryOptionW, InternetSetOptionW, PROXY_TYPE_AUTO_DETECT,
+        PROXY_TYPE_AUTO_PROXY_URL, PROXY_TYPE_DIRECT, PROXY_TYPE_PROXY,
+    },
 };
 
 type Connection = Vec<u16>;
@@ -389,7 +395,7 @@ fn options(flags: u32) -> [INTERNET_PER_CONN_OPTIONW; 4] {
     })
 }
 
-fn option_list(name: &Connection, opts: &mut [INTERNET_PER_CONN_OPTIONW]) -> INTERNET_PER_CONN_OPTION_LISTW {
+const fn option_list(name: &Connection, opts: &mut [INTERNET_PER_CONN_OPTIONW]) -> INTERNET_PER_CONN_OPTION_LISTW {
     INTERNET_PER_CONN_OPTION_LISTW {
         dwSize: size_of::<INTERNET_PER_CONN_OPTION_LISTW>() as u32,
         pszConnection: if name.is_empty() {
@@ -466,7 +472,7 @@ mod tests {
                 .borrow()
                 .get(name)
                 .cloned()
-                .ok_or(io::ErrorKind::NotFound.into())
+                .ok_or_else(|| io::ErrorKind::NotFound.into())
         }
         fn write(&self, name: &Connection, settings: &Snapshot) -> io::Result<()> {
             let count = self.writes.get() + 1;
@@ -579,7 +585,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_second_connection_rolls_back_the_first() -> Result<()> {
+    fn a_failed_second_connection_rolls_back_the_first() {
         let store = Mock::default();
         let mut state = Session::default();
         for name in [Vec::new(), wide("RAS")] {
@@ -593,6 +599,5 @@ mod tests {
         );
         assert!(store.state.borrow().values().all(|value| *value == external()));
         assert!(state.connections.is_empty());
-        Ok(())
     }
 }

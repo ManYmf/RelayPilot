@@ -32,12 +32,12 @@ import {
   BaseStyledTextField,
   type DialogRef,
 } from '@/components/base'
-import { ProfileItem } from '@/components/profile/profile-item'
-import { ProfileMore } from '@/components/profile/profile-more'
 import {
   PolicyImportDialog,
   type ImportDraft,
 } from '@/components/profile/policy-import-dialog'
+import { ProfileItem } from '@/components/profile/profile-item'
+import { ProfileMore } from '@/components/profile/profile-more'
 import {
   ProfileViewer,
   type ProfileViewerRef,
@@ -48,12 +48,12 @@ import {
   deleteProfile,
   enhanceProfiles,
   getRuntimeLogs,
-  importProfile,
   reorderProfile,
   updateProfile,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { errorDetail, showNotice } from '@/services/notice-service'
+import { importSubscription } from '@/services/profile-import'
 import { revalidateQuery, useQuery } from '@/services/query-client'
 import { useThemeMode } from '@/services/states'
 import {
@@ -211,44 +211,23 @@ const ProfilePage = () => {
 
     const prevCurrent = profiles.current
 
-    const handleImportSuccess = async (noticeKey: string) => {
-      showNotice.success(noticeKey)
+    try {
+      const result = await importSubscription(url)
+      if (!result.ok) return
+      showNotice.success(
+        result.value === 'proxy'
+          ? 'shared.feedback.notifications.importWithClashProxy'
+          : 'shared.feedback.notifications.importSuccess',
+      )
       setUrl('')
       await performRobustRefresh(prevCurrent)
-    }
-    try {
-      await mutate(() => importProfile(url), {
-        id: 'import-profile',
-        errorNotice: false,
-      })
-      await handleImportSuccess('shared.feedback.notifications.importSuccess')
-    } catch (initialErr) {
-      const initialDetail = errorDetail(initialErr)
-      if (initialDetail.toLowerCase().includes('legacy tls')) {
-        showNotice.error(initialErr)
-        return
-      }
-
-      showNotice.info('profiles.page.feedback.notifications.importRetry')
-      try {
-        await mutate(
-          () =>
-            importProfile(url, {
-              with_proxy: false,
-              self_proxy: true,
-            }),
-          {
-            id: 'import-profile',
-            errorNotice: false,
-          },
-        )
-        await handleImportSuccess(
-          'shared.feedback.notifications.importWithClashProxy',
-        )
-      } catch (retryErr) {
+    } catch (error) {
+      if (errorDetail(error).toLowerCase().includes('legacy tls')) {
+        showNotice.error(error)
+      } else {
         showNotice.error(
           'profiles.page.feedback.notifications.importFail',
-          retryErr,
+          error,
         )
       }
     } finally {
@@ -546,6 +525,7 @@ const ProfilePage = () => {
         try {
           // Per-uid id: the worker pool must not dedupe distinct subscriptions.
           await mutate(() => updateProfile(uid), {
+            task: 'profileUpdate',
             id: `update-profile:${uid}`,
             errorNotice: false,
           })

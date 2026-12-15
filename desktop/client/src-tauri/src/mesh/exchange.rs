@@ -31,7 +31,7 @@ pub(super) fn valid_nonce(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
 }
 
-pub(super) async fn write_frame<S: AsyncWrite + Unpin, T: Serialize>(s: &mut S, value: &T) -> Result<()> {
+pub(super) async fn write_frame<S: AsyncWrite + Unpin + Send, T: Serialize + Sync>(s: &mut S, value: &T) -> Result<()> {
     let bytes = serde_json::to_vec(value)?;
     ensure!(bytes.len() <= 4096, "配对数据超出限制。");
     s.write_u32(bytes.len() as u32).await?;
@@ -147,7 +147,10 @@ impl Offer {
     }
 }
 
-pub(super) async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, own: &Offer) -> Result<(Offer, String)> {
+pub(super) async fn exchange<S: AsyncRead + AsyncWrite + Unpin + Send>(
+    s: &mut S,
+    own: &Offer,
+) -> Result<(Offer, String)> {
     own.validate()?;
     let first = own.commitment()?;
     write_frame(s, &first).await?;

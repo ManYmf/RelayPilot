@@ -30,8 +30,14 @@
       "offline": "内核尚未运行",
       "both": "系统代理和 TUN 已启用",
       "system": "系统代理已连接",
-      "tun": "TUN 已启用",
       "idle": "系统代理未启用"
+    },
+    "tun": {
+      "enabled": "已启用",
+      "disabled": "已关闭",
+      "offline": "已配置，内核未运行",
+      "unavailable": "已配置，暂不可用",
+      "unknown": "状态待确认"
     },
     "noProfile": "尚未选择订阅或本地配置",
     "working": "正在应用…",
@@ -72,6 +78,8 @@
       "proxyMode": "代理模式"
     },
     "settings": {
+      "pin": "固定网络快捷入口",
+      "pinHint": "启用自动功能、网络已连接或出现路由冲突时，首页会自动显示对应入口。勾选后始终显示。",
       "cards": {
         "profile": "订阅卡",
         "currentProxy": "当前代理卡",
@@ -91,10 +99,7 @@
     "proxyTun": {
       "status": {
         "systemProxyEnabled": "系统代理已启用，您的应用将通过代理访问网络",
-        "systemProxyDisabled": "系统代理已关闭，建议大多数用户打开此选项",
-        "tunModeServiceRequired": "TUN 模式需要服务模式，请先安装服务",
-        "tunModeEnabled": "TUN 模式已启用，应用将通过虚拟网卡访问网络",
-        "tunModeDisabled": "TUN 模式已关闭，适用于特殊应用"
+        "systemProxyDisabled": "系统代理已关闭，建议大多数用户打开此选项"
       },
       "tooltips": {
         "systemProxy": "修改操作系统的代理设置，如果开启失败，可手动修改操作系统的代理设置",

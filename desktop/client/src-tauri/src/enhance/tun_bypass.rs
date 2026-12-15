@@ -7,13 +7,11 @@ use std::collections::HashSet;
 struct CompanionHints {
     processes: &'static [&'static str],
     domain_suffixes: &'static [&'static str],
-    fake_ip_filters: &'static [&'static str],
 }
 
 const EMPTY_HINTS: CompanionHints = CompanionHints {
     processes: &[],
     domain_suffixes: &[],
-    fake_ip_filters: &[],
 };
 
 // Remote-desktop and P2P clients often split signaling across helper daemons and resolve
@@ -23,22 +21,18 @@ fn companion_hints(stem_lower: &str) -> CompanionHints {
         "todesk" | "todesk_service" | "zagent" => CompanionHints {
             processes: &["ToDesk.exe", "zagent.exe"],
             domain_suffixes: &["todesk.com"],
-            fake_ip_filters: &["+.todesk.com"],
         },
         "awesun" | "sunloginclient" => CompanionHints {
             processes: &["AweSun.exe", "SunloginClient.exe"],
             domain_suffixes: &["oray.com", "oray.net", "orayimg.com"],
-            fake_ip_filters: &["+.oray.com", "+.oray.net", "+.orayimg.com"],
         },
         "rustdesk" => CompanionHints {
             processes: &["rustdesk.exe"],
             domain_suffixes: &["rustdesk.com"],
-            fake_ip_filters: &["+.rustdesk.com"],
         },
         "parsecd" | "pservice" => CompanionHints {
             processes: &["parsecd.exe", "pservice.exe"],
             domain_suffixes: &["parsec.app"],
-            fake_ip_filters: &["+.parsec.app"],
         },
         _ => EMPTY_HINTS,
     }
@@ -128,10 +122,8 @@ fn collect_entry_rules(
     }
     for domain in hints.domain_suffixes {
         push_unique(rules, seen_rules, format!("DOMAIN-SUFFIX,{domain},DIRECT"));
-    }
-    for filter in hints.fake_ip_filters {
-        if !fake_ip_filters.contains(filter) {
-            fake_ip_filters.push(filter);
+        if !fake_ip_filters.contains(domain) {
+            fake_ip_filters.push(domain);
         }
     }
 }
@@ -174,21 +166,38 @@ pub(super) fn apply(config: &mut Mapping, apps: &[String]) -> Result<()> {
             .get("enhanced-mode")
             .and_then(Value::as_str)
             .is_some_and(|mode| mode.eq_ignore_ascii_case("redir-host"));
-        let is_whitelist = dns
+        let mode = dns
             .get("fake-ip-filter-mode")
             .and_then(Value::as_str)
-            .is_some_and(|mode| mode.eq_ignore_ascii_case("whitelist"));
+            .unwrap_or("blacklist");
+        let rule_mode = mode.eq_ignore_ascii_case("rule");
 
-        if !is_redir_host && !is_whitelist {
+        if !is_redir_host && !mode.eq_ignore_ascii_case("whitelist") {
             let filters = dns
                 .entry(Value::from("fake-ip-filter"))
                 .or_insert_with(|| Value::Sequence(Vec::new()))
                 .as_sequence_mut()
                 .ok_or_else(|| anyhow!("dns.fake-ip-filter must be a list"))?;
-            for domain in fake_ip_filters {
-                let value = Value::from(domain);
-                if !filters.contains(&value) {
-                    filters.push(value);
+            // Rule-mode filters are evaluated top-down and may end in MATCH.
+            // Plain domain patterns are invalid in that mode.
+            let entries: Vec<_> = fake_ip_filters
+                .into_iter()
+                .map(|domain| {
+                    Value::from(if rule_mode {
+                        format!("DOMAIN-SUFFIX,{domain},real-ip")
+                    } else {
+                        format!("+.{domain}")
+                    })
+                })
+                .collect();
+            if rule_mode {
+                filters.retain(|existing| !entries.contains(existing));
+                filters.splice(0..0, entries);
+            } else {
+                for entry in entries {
+                    if !filters.contains(&entry) {
+                        filters.push(entry);
+                    }
                 }
             }
         }
@@ -286,6 +295,33 @@ rules:
         let snapshot = enabled_empty.clone();
         apply(&mut enabled_empty, &[String::from("   ")])?;
         assert_eq!(enabled_empty, snapshot);
+        Ok(())
+    }
+
+    #[test]
+    fn companion_dns_filters_respect_rule_whitelist_and_redir_host_modes() -> Result<()> {
+        for (mode, enhanced, expected) in [
+            (
+                "rule",
+                "fake-ip",
+                &["DOMAIN-SUFFIX,todesk.com,real-ip", "MATCH,fake-ip"][..],
+            ),
+            ("whitelist", "fake-ip", &["+.example.org"][..]),
+            ("blacklist", "redir-host", &["+.example.org"][..]),
+        ] {
+            let original = if mode == "rule" {
+                "MATCH,fake-ip"
+            } else {
+                "+.example.org"
+            };
+            let mut config: Mapping = serde_yaml_ng::from_str(&format!(
+                "tun: {{enable: true}}\ndns:\n  enhanced-mode: {enhanced}\n  fake-ip-filter-mode: {mode}\n  fake-ip-filter: ['{original}']"
+            ))?;
+            for _ in 0..2 {
+                apply(&mut config, &["ToDesk.exe".into(), "zagent.exe".into()])?;
+                assert_eq!(config["dns"]["fake-ip-filter"], serde_yaml_ng::to_value(expected)?);
+            }
+        }
         Ok(())
     }
 

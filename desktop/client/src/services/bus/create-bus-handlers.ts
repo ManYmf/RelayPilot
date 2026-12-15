@@ -1,6 +1,7 @@
 import type { VergeEventPayloads } from '@/services/contract'
 import { forgetShownStartupError } from '@/services/notice-handlers'
 import type { AppStoreAction } from '@/store/app-state'
+import { expireDiagnosis } from '@/store/diagnostics'
 
 /** Frontend-internal event: home test card → test items. Not in the backend contract. */
 export const TEST_ALL_EVENT = 'verge://test-all'
@@ -24,6 +25,7 @@ export interface BusHandlerDeps {
   readPendingFailures: () => void
   /** Re-read the run-state snapshot into the store. */
   readRunState: () => void
+  readSceneRequest?: () => void
 }
 
 /**
@@ -47,6 +49,7 @@ export const createEventBus = (deps: BusHandlerDeps) => {
     ) {
       return
     }
+    expireDiagnosis()
     lastProfileId = newProfileId
     lastProfileChangeTime = now
     deps.revalidateKeys(['getProfiles'])
@@ -60,7 +63,8 @@ export const createEventBus = (deps: BusHandlerDeps) => {
   }
 
   const handlers: BusHandlers = {
-    'verge://refresh-clash-config': () =>
+    'verge://refresh-clash-config': () => {
+      expireDiagnosis()
       deps.revalidateKeys([
         'getProxyView',
         'getVersion',
@@ -70,10 +74,16 @@ export const createEventBus = (deps: BusHandlerDeps) => {
         'getRuntimeConfig',
         'getRules',
         'getRuleProviders',
-      ]),
-    'verge://refresh-verge-config': () =>
-      deps.revalidateKeys(['getVergeConfig', 'getSystemProxy', 'getAutoProxy']),
-    'verge://refresh-profiles': () => deps.revalidateKeys(['getProfiles']),
+      ])
+    },
+    'verge://refresh-verge-config': () => {
+      expireDiagnosis()
+      deps.revalidateKeys(['getVergeConfig', 'getSystemProxy', 'getAutoProxy'])
+    },
+    'verge://refresh-profiles': () => {
+      expireDiagnosis()
+      deps.revalidateKeys(['getProfiles'])
+    },
     'verge://refresh-proxy-config': handleRefreshProxyConfig,
     'verge://notice-message': (payload) => deps.handleNotice(payload),
     'profile-changed': handleProfileChanged,
@@ -82,15 +92,18 @@ export const createEventBus = (deps: BusHandlerDeps) => {
     'profile-update-started': ({ uid }) =>
       deps.dispatch({ type: 'profileUpdate/started', uid }),
     'profile-update-completed': ({ uid }) => {
+      expireDiagnosis()
       deps.dispatch({ type: 'profileUpdate/completed', uid })
       deps.revalidateKeys(['getProfiles'])
     },
     'verge://run-state-changed': (payload) => {
+      expireDiagnosis()
       deps.dispatch({ type: 'runState/loaded', runState: payload })
       // A running core resolves every failure shown before it.
       if (payload.mode !== 'NotRunning') forgetShownStartupError()
     },
     'verge://pending-failures-changed': () => deps.readPendingFailures(),
+    'relay://scenes': () => deps.readSceneRequest?.(),
     [TEST_ALL_EVENT]: () => deps.dispatch({ type: 'testAll/requested' }),
   }
 
@@ -98,6 +111,7 @@ export const createEventBus = (deps: BusHandlerDeps) => {
     // Run state is read after subscribing so an event racing the store's
     // initial read cannot leave a stale snapshot behind.
     deps.readRunState()
+    deps.readSceneRequest?.()
     deps.revalidateKeys(['getVergeConfig'])
     deps.readPendingFailures()
     deps.handleNotice(['dns_override::auto_disabled', ''])

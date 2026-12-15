@@ -278,6 +278,7 @@ export function PolicyImportDialog({
                   activate,
                 ),
           {
+            task: config.kind === 'url' ? 'profileImport' : undefined,
             id: config.kind === 'url' ? 'import-profile' : 'create-profile',
             errorNotice: false,
           },

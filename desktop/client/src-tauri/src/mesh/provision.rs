@@ -7,6 +7,7 @@ use super::{
     setup::{self, Decision, MeshSetupPhase, phase, progress},
     sync_targets,
 };
+use crate::components::paths;
 use anyhow::{Context as _, Result, bail, ensure};
 use std::{
     fs,
@@ -25,11 +26,8 @@ use tokio::{
 };
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
-fn system_tool(name: &str) -> Result<Command> {
-    let path = client::windows_dir()
-        .map_err(anyhow::Error::msg)?
-        .join("System32")
-        .join(name);
+fn system_tool(path: Result<PathBuf, String>) -> Result<Command> {
+    let path = path.map_err(anyhow::Error::msg)?;
     let mut cmd = Command::new(path);
     cmd.creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
@@ -81,7 +79,7 @@ fn remove_keys(id: &str) -> Result<()> {
 
 // Run in the original interactive user's security context even when the UAC
 // credentials belong to a different administrator. No private key crosses IPC.
-const PROTECT: &str = r#"
+const PROTECT: &str = r"
 $ErrorActionPreference='Stop'
 $folder=$env:RELAYPILOT_KEY_DIR
 if(Test-Path -LiteralPath $folder){ throw 'Already present' }
@@ -93,13 +91,13 @@ $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($me,'FullC
 [IO.DirectoryInfo]::new($folder).Create($acl)
 $check=[IO.DirectoryInfo]::new($folder).GetAccessControl()
 if(!$check.AreAccessRulesProtected -or $check.GetOwner([Security.Principal.SecurityIdentifier]) -ne $me -or $check.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]).Count -ne 1){throw 'Unexpected key directory permissions'}
-"#;
+";
 
 async fn generate(id: &str) -> Result<String> {
     let dir = directory(id)?;
     let protected = timeout(
         Duration::from_secs(20),
-        system_tool(r"WindowsPowerShell\v1.0\powershell.exe")?
+        system_tool(paths::powershell())?
             .args(["-NoProfile", "-NonInteractive", "-Command", PROTECT])
             .env("RELAYPILOT_KEY_DIR", &dir)
             .output(),
@@ -109,7 +107,7 @@ async fn generate(id: &str) -> Result<String> {
     verify_directory(&dir)?;
     let out = timeout(
         Duration::from_secs(15),
-        system_tool(r"OpenSSH\ssh-keygen.exe")?
+        system_tool(paths::ssh_keygen())?
             .args(["-q", "-t", "ed25519", "-N", "", "-C", "RelayPilot", "-f"])
             .arg(dir.join("identity"))
             .output(),
@@ -233,7 +231,7 @@ async fn approve(
     confirmations(stream, &own.nonce, &remote.nonce, own.node.listener(), signals).await
 }
 
-async fn confirmations<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+async fn confirmations<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send>(
     stream: &mut S,
     own: &str,
     other: &str,
@@ -310,7 +308,7 @@ async fn verify_login(creds: &Credentials, user: &str) -> Result<()> {
         loop {
             let result = timeout(
                 Duration::from_secs(15),
-                system_tool(r"OpenSSH\ssh.exe")?
+                system_tool(paths::ssh())?
                     .args(&options)
                     .args([
                         "-n",
@@ -491,11 +489,7 @@ mod tests {
 
     #[tokio::test]
     async fn production_keygen_and_pinning_in_isolated_temp() -> Result<()> {
-        if !client::windows_dir()
-            .map_err(anyhow::Error::msg)?
-            .join(r"System32\OpenSSH\ssh-keygen.exe")
-            .is_file()
-        {
+        if !paths::ssh_keygen().map_err(anyhow::Error::msg)?.is_file() {
             return Ok(());
         }
         let id = exchange::nonce()?;
@@ -512,7 +506,7 @@ mod tests {
             fs::write(&hosts, pinned_line(&creds, &creds.peer_ip)?)?;
             let args = ssh_options(&creds, &creds.peer_ip)?;
             assert!(args.iter().any(|s| s == "StrictHostKeyChecking=yes"));
-            let out = system_tool(r"OpenSSH\ssh.exe")?
+            let out = system_tool(paths::ssh())?
                 .args(&args)
                 .args(["-G", "test@100.64.0.9"])
                 .output()

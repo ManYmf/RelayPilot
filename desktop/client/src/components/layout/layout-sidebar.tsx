@@ -1,6 +1,13 @@
 import { DragDropProvider, KeyboardSensor, PointerSensor } from '@dnd-kit/react'
-import { Box, List, Menu, MenuItem } from '@mui/material'
-import { useCallback, useState } from 'react'
+import {
+  Box,
+  Divider,
+  List,
+  Menu,
+  MenuItem,
+  useMediaQuery,
+} from '@mui/material'
+import { Fragment, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import relayMark from '@/assets/image/relay-mark.png'
@@ -10,6 +17,7 @@ import { navItems } from '@/pages/_navigation'
 
 import { SortableItem } from '../base'
 
+import { CommandPalette } from './command-palette'
 import { LayoutItem } from './layout-item'
 import { LayoutTraffic } from './layout-traffic'
 
@@ -24,6 +32,7 @@ const SENSORS = [PointerSensor, KeyboardSensor]
 
 export const LayoutSidebar = (props: LayoutSidebarProps) => {
   const { isCollapsed } = props
+  const compactHeight = useMediaQuery('(max-height: 760px)')
   const { t } = useTranslation()
   const { verge, mutateVerge, patchVerge } = useVerge()
   const [menuUnlocked, setMenuUnlocked] = useState(false)
@@ -92,6 +101,10 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
     void patchVerge({ collapse_navbar: !isCollapsed })
   }, [isCollapsed, patchVerge])
 
+  const systemStart =
+    isDefaultOrder && !menuUnlocked
+      ? menuOrder.findIndex((key) => navItemMap.get(key)?.group === 'system')
+      : -1
   // Navigation menu items
   const navMenuItems = menuOrder.map((path, index) => {
     const item = navItemMap.get(path)
@@ -101,9 +114,31 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
     // attributes, so screen readers announce every item as a disabled draggable.
     if (!menuUnlocked) {
       return (
-        <LayoutItem key={item.path} to={item.path} icon={item.icon}>
-          {t(item.label)}
-        </LayoutItem>
+        <Fragment key={item.path}>
+          {isDefaultOrder &&
+            item.group &&
+            (isCollapsed ? (
+              <Divider component="li" sx={{ mx: 2.5, my: 0.5 }} />
+            ) : (
+              <Box
+                component="li"
+                sx={{
+                  mx: 2.75,
+                  mt: 1.1,
+                  mb: 0.3,
+                  color: 'text.secondary',
+                  fontSize: 11,
+                  fontWeight: 650,
+                  letterSpacing: '0.055em',
+                }}
+              >
+                {t(`center.section.${item.group}`)}
+              </Box>
+            ))}
+          <LayoutItem to={item.path} icon={item.icon}>
+            {t(item.label)}
+          </LayoutItem>
+        </Fragment>
       )
     }
 
@@ -154,6 +189,7 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
         </div>
       </div>
 
+      <CommandPalette collapsed={isCollapsed} />
       {/* Edit navigation menu badge */}
       {menuUnlocked && (
         <Box
@@ -181,10 +217,18 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
       {/* Navigation menu */}
       <List className="the-menu" onContextMenu={handleMenuContextMenu}>
         <DragDropProvider sensors={SENSORS} onDragEnd={handleMenuDragEnd}>
-          {navMenuItems}
+          {systemStart > 0 ? navMenuItems.slice(0, systemStart) : navMenuItems}
         </DragDropProvider>
       </List>
 
+      {systemStart > 0 && (
+        <List
+          className="the-menu system-menu"
+          onContextMenu={handleMenuContextMenu}
+        >
+          {navMenuItems.slice(systemStart)}
+        </List>
+      )}
       {/* Context menu */}
       <Menu
         open={Boolean(menuContextPosition)}
@@ -228,9 +272,11 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
       </Menu>
 
       {/* Traffic */}
-      <div className="the-traffic">
-        <LayoutTraffic />
-      </div>
+      {!isCollapsed && !compactHeight && (
+        <div className="the-traffic">
+          <LayoutTraffic />
+        </div>
+      )}
     </div>
   )
 }

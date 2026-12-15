@@ -36,8 +36,8 @@ import {
   getConnectionStartTime,
   useConnectionRowViews,
 } from '@/components/connection/connection-row-view'
-import { SiteUsagePanel } from '@/components/connection/site-usage-panel'
 import { ConnectionTable } from '@/components/connection/connection-table'
+import { SiteUsagePanel } from '@/components/connection/site-usage-panel'
 import { useConnectionData } from '@/hooks/use-connection-data'
 import { useConnectionSetting } from '@/hooks/use-connection-setting'
 import { useTrafficData } from '@/hooks/use-traffic-data'

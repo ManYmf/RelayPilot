@@ -532,7 +532,7 @@
         "applied": "设置已应用",
         "invalidRouteExcludeAddress": "请输入有效的 CIDR 网段",
         "routeExcludeAddressHint": "仅支持 IPv4/IPv6 CIDR，例如 192.168.0.0/16 或 fd00::/8",
-        "bypassAppsHint": "开启 TUN 模式时，列表中的程序或软件目录将强制走本地直连（DIRECT），避免远程控制等应用被识别为海外访问",
+        "bypassAppsHint": "开启 TUN 并使用规则模式时，名单内的应用默认直连。虚拟内网保护和当前订阅的自定义分流优先。每行填写一个进程名、程序路径或目录。",
         "noRunningApps": "未检测到正在运行的桌面应用"
       }
     },

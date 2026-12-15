@@ -1,10 +1,10 @@
 //! Only the short-lived helper is elevated. No downloaded scripts, command text or
 //! filesystem paths are accepted from the UI or from the peer.
 use super::{
-    client,
     exchange::{Endpoint, nonce, read_frame, valid_key, valid_nonce, write_frame},
     setup::{self, MeshSetupPhase},
 };
+use crate::components::paths;
 use anyhow::{Context as _, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
@@ -38,6 +38,10 @@ use windows_sys::Win32::{
 #[derive(Serialize, Deserialize, Debug)]
 pub(super) enum Request {
     Install,
+    Capability(
+        crate::components::ExternalComponentId,
+        crate::components::ComponentAction,
+    ),
     Start,
     Undo,
     Prepare(Endpoint, bool),
@@ -159,7 +163,7 @@ fn verify_parent(pipe: &NamedPipeClient, parent: u32) -> Result<()> {
         );
     }
     ensure!(
-        PathBuf::from(String::from_utf16(&path[..size as usize])?) == executable()?,
+        std::path::Path::new(&String::from_utf16(&path[..size as usize])?) == executable()?,
         "Unexpected parent image"
     );
     Ok(())
@@ -185,8 +189,8 @@ try {
 "#;
 
 async fn invoke(source: &str, data: Value, mut pipe: Option<&mut NamedPipeClient>) -> Result<Value> {
-    let system = client::windows_dir().map_err(anyhow::Error::msg)?.join("System32");
-    let mut child = Command::new(system.join(r"WindowsPowerShell\v1.0\powershell.exe"))
+    let system = paths::system_dir().map_err(anyhow::Error::msg)?;
+    let mut child = Command::new(paths::powershell().map_err(anyhow::Error::msg)?)
         .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", DRIVER])
         .current_dir(&system)
         .creation_flags(CREATE_NO_WINDOW)
@@ -301,6 +305,22 @@ pub async fn admin_entry() -> Result<()> {
     verify_parent(&pipe, args[2].parse()?)?;
     let result = match receive(&mut pipe).await? {
         Request::Install => invoke(include_str!("install.ps1"), json!({}), None).await,
+        Request::Capability(id, action) => {
+            use crate::components::{
+                ComponentAction::{Install, Uninstall},
+                ExternalComponentId::{SshClient, SshServer},
+            };
+            ensure!(
+                matches!((id, action), (SshClient | SshServer, Install | Uninstall)),
+                "Unsupported Windows capability"
+            );
+            invoke(
+                include_str!("../components/openssh.ps1"),
+                json!({ "id": id, "action": action }),
+                None,
+            )
+            .await
+        }
         Request::Undo => managed("undo", session, None, None, None).await,
         Request::Start => managed("start", session, None, None, None).await,
         Request::Prepare(endpoint, standalone) => {

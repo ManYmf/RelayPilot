@@ -43,6 +43,7 @@ struct ConfigValues {
     exclude_hong_kong: bool,
     exclude_macau: bool,
     tun_bypass_apps: Vec<String>,
+    visual_rules: Vec<crate::network::visual::VisualRoute>,
     socks_enabled: bool,
     http_enabled: bool,
     enable_dns_settings: bool,
@@ -134,6 +135,12 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
     let exclude_hong_kong = verge_arc.relay_exclude_hong_kong.unwrap_or(false);
     let exclude_macau = verge_arc.relay_exclude_macau.unwrap_or(false);
     let tun_bypass_apps = verge_arc.relay_tun_bypass_apps.clone().unwrap_or_default();
+    let visual_rules = verge_arc
+        .relay_visual_rules
+        .as_ref()
+        .and_then(|all| all.get(profile_uid))
+        .cloned()
+        .unwrap_or_default();
     let dns_settings = verge_arc.dns_settings_for(profile_uid);
     let dns_override_confirmation = dns_settings.confirmation;
 
@@ -163,6 +170,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
         exclude_hong_kong,
         exclude_macau,
         tun_bypass_apps,
+        visual_rules,
         socks_enabled,
         http_enabled,
         enable_dns_settings,
@@ -904,6 +912,23 @@ async fn apply_dns_settings(config: Mapping, enable_dns_settings: bool) -> (Mapp
     (config, Mapping::new())
 }
 
+// Each layer prepends rules. Explicit profile decisions (including fail-closed
+// REJECTs) take precedence over app bypass, and mesh protection comes first.
+fn apply_user_routes(
+    config: &mut Mapping,
+    enable_tun: bool,
+    tun_bypass_apps: &[String],
+    visual_rules: &[crate::network::visual::VisualRoute],
+) -> Result<()> {
+    if enable_tun && !tun_bypass_apps.is_empty() {
+        tun_bypass::apply(config, tun_bypass_apps)?;
+    }
+    if !visual_rules.is_empty() {
+        crate::network::visual::merge(config, visual_rules)?;
+    }
+    Ok(())
+}
+
 /// Returns the enhanced profile, its original keys, script logs, and DNS override decision.
 pub async fn enhance(
     profiles: &IProfiles,
@@ -918,6 +943,7 @@ pub async fn enhance(
         exclude_hong_kong,
         exclude_macau,
         tun_bypass_apps,
+        visual_rules,
         socks_enabled,
         http_enabled,
         enable_dns_settings,
@@ -1006,9 +1032,7 @@ pub async fn enhance(
     let strict = policy.apply(&mut config)?;
     let mut config = cleanup_proxy_groups_except(config, &strict);
     region_filter::apply(&mut config, exclude_hong_kong, exclude_macau)?;
-    if enable_tun && !tun_bypass_apps.is_empty() {
-        tun_bypass::apply(&mut config, &tun_bypass_apps)?;
-    }
+    apply_user_routes(&mut config, enable_tun, &tun_bypass_apps, &visual_rules)?;
     crate::mesh::enhance(&mut config)?;
     let config = use_sort(config);
 
@@ -1482,6 +1506,96 @@ mod tests {
 
     fn mapping(yaml: &str) -> serde_yaml_ng::Mapping {
         serde_yaml_ng::from_str(yaml).expect("test config should be valid")
+    }
+
+    fn combined_tun_rules(enabled: bool, rule_dns: bool) -> anyhow::Result<Mapping> {
+        let mut config = mapping(
+            "mode: rule\nfind-process-mode: off\ntun: {enable: true, auto-route: true}\n\
+             dns: {enable: true, enhanced-mode: fake-ip, nameserver: [1.1.1.1]}\n\
+             proxy-groups: [{name: Lab, type: select, proxies: [DIRECT]}]\nrules: ['MATCH,Lab']",
+        );
+        config["tun"]["enable"] = enabled.into();
+        if rule_dns {
+            config["dns"]["fake-ip-filter-mode"] = "rule".into();
+            config["dns"]["fake-ip-filter"] = serde_yaml_ng::to_value(["MATCH,fake-ip"])?;
+        }
+        let entries: Vec<crate::network::visual::VisualRoute> = serde_yaml_ng::from_str(
+            "- {kind: process, value: editor.exe, target: Lab, enabled: true}\n\
+             - {kind: process, value: client.exe, target: Missing, enabled: true}\n\
+             - {kind: suffix, value: todesk.com, target: REJECT, enabled: true}",
+        )?;
+        super::apply_user_routes(
+            &mut config,
+            enabled,
+            &[
+                "editor.exe".into(),
+                "client.exe".into(),
+                "ToDesk.exe".into(),
+                r"D:\Apps\Lab (x64)\".into(),
+                r"D:\Apps\Work, Lab\helper.exe".into(),
+            ],
+            &entries,
+        )?;
+        crate::network::coordination::merge(&mut config, ["100.90.1.2".parse()?], None)?;
+        Ok(config)
+    }
+
+    #[test]
+    fn mesh_and_explicit_routes_precede_tun_bypass_and_subscription() -> anyhow::Result<()> {
+        let config = combined_tun_rules(true, false)?;
+        let rules: Vec<String> = serde_yaml_ng::from_value(config["rules"].clone())?;
+        assert_eq!(
+            &rules[..6],
+            [
+                "IP-CIDR,100.90.1.2/32,REJECT,no-resolve",
+                "PROCESS-NAME,editor.exe,Lab",
+                "PROCESS-NAME,client.exe,REJECT",
+                "DOMAIN-SUFFIX,todesk.com,REJECT",
+                "PROCESS-NAME,editor.exe,DIRECT",
+                "PROCESS-NAME,client.exe,DIRECT",
+            ]
+        );
+        assert_eq!(rules.last().map(String::as_str), Some("MATCH,Lab"));
+        assert_eq!(config["find-process-mode"].as_str(), Some("strict"));
+        assert_eq!(config["dns"]["fake-ip-filter"][0].as_str(), Some("+.todesk.com"));
+        assert_eq!(
+            config["tun"]["route-exclude-address"][0].as_str(),
+            Some("100.90.1.2/32")
+        );
+
+        let disabled = combined_tun_rules(false, false)?;
+        let rules: Vec<String> = serde_yaml_ng::from_value(disabled["rules"].clone())?;
+        assert_eq!(rules.len(), 4);
+        assert_eq!(rules[0], "PROCESS-NAME,editor.exe,Lab");
+        assert!(rules.iter().all(|rule| !rule.ends_with(",DIRECT")));
+        assert!(disabled["dns"].get("fake-ip-filter").is_none());
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "Requires RELAY_TEST_MIHOMO. Validates the file without starting TUN or a listener."]
+    fn combined_tun_rules_accepted_by_bundled_core() -> anyhow::Result<()> {
+        let core = std::env::var("RELAY_TEST_MIHOMO")?;
+        let dir = std::env::temp_dir().join(format!("relay-tun-test-{}", std::process::id()));
+        std::fs::create_dir(&dir)?;
+        let file = dir.join("config.yaml");
+        for rule_dns in [false, true] {
+            std::fs::write(&file, serde_yaml_ng::to_string(&combined_tun_rules(true, rule_dns)?)?)?;
+            let output = std::process::Command::new(&core)
+                .args(["-t", "-d"])
+                .arg(&dir)
+                .arg("-f")
+                .arg(&file)
+                .output()?;
+            anyhow::ensure!(
+                output.status.success(),
+                "{} {}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
     }
 
     #[tokio::test]

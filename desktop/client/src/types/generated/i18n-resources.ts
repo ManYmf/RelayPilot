@@ -3,7 +3,416 @@
 
 export interface TranslationResources {
   translation: {
+    center: {
+      add: string
+      apply: string
+      auto: string
+      block: {
+        account: string
+        campus: string
+        changed: string
+        conflict: string
+        core: string
+        login: string
+        mesh: string
+        owner: string
+        profile: string
+        stale: string
+        tun: string
+      }
+      busy: string
+      cancel: string
+      check: {
+        campus: string
+        components: string
+        core: string
+        dns: string
+        mesh: string
+        network: string
+        peer: string
+        profile: string
+        proxy: string
+        routing: string
+        tun: string
+      }
+      close: string
+      compact: string
+      diagnostic: {
+        check: string
+        copied: string
+        copy: string
+        count: string
+        dns: string
+        domain: string
+        export: string
+        exportError: string
+        fix: {
+          proxyOff: string
+          proxyOn: string
+          tunOff: string
+        }
+        local: string
+        manual: string
+        noData: string
+        peer: string
+        privacy: string
+        report: string
+        run: string
+        snapshot: string
+        stale: string
+        target: string
+        targetHint: string
+        tunHint: string
+      }
+      discard: string
+      done: string
+      draft: string
+      edit: string
+      fetchError: string
+      field: {
+        campusAuto: string
+        mesh: string
+        mode: string
+        proxy: string
+        strategy: string
+        tun: string
+      }
+      find: string
+      findHint: string
+      home: {
+        active: string
+        attention: string
+        check: string
+        create: string
+        direct: string
+        down: string
+        errors: string
+        full: string
+        go: string
+        half: string
+        health: string
+        hint: string
+        history: string
+        idle: string
+        jobs: string
+        label: string
+        layout: string
+        mode: string
+        more: string
+        net: string
+        online: string
+        other: string
+        paused: string
+        quick: string
+        recent: string
+        strategy: string
+        summary: string
+        unchecked: string
+        wait: string
+        width: string
+        workspace: string
+      }
+      keep: string
+      level: {
+        attention: string
+        off: string
+        ok: string
+        unknown: string
+      }
+      line: {
+        balanced: string
+        cost: string
+        custom: string
+        economy: string
+        explain: string
+        hint: string
+        jitter: string
+        jitterLabel: string
+        latency: string
+        median: string
+        method: string
+        misses: string
+        noGroup: string
+        selected: string
+        stable: string
+        strategy: string
+        summary: string
+        unavailable: string
+        waiting: string
+        weightHint: string
+        weights: {
+          failures: string
+          jitter: string
+          latency: string
+        }
+        weightSummary: string
+      }
+      manual: string
+      mode: {
+        direct: string
+        global: string
+        rule: string
+      }
+      more: string
+      moveDown: string
+      moveUp: string
+      name: string
+      none: string
+      noResults: string
+      noStorage: string
+      off: string
+      ok: string
+      on: string
+      open: string
+      pages: string
+      preview: string
+      pro: string
+      reason: {
+        available: string
+        changed: string
+        conflict: string
+        expired: string
+        inactive: string
+        managed: string
+        mismatch: string
+        missing: string
+        noAddress: string
+        noProfile: string
+        noReply: string
+        notReady: string
+        off: string
+        offline: string
+        other: string
+        partial: string
+        quota: string
+        reachable: string
+        removed: string
+        resolved: string
+        unavailable: string
+        unknown: string
+        unpaired: string
+      }
+      refresh: string
+      remove: string
+      reset: string
+      result: {
+        applied: string
+        blocked: string
+        busy: string
+        noStorage: string
+        outdated: string
+        restored: string
+        review: string
+      }
+      retry: string
+      routing: {
+        about: string
+        applyHint: string
+        confirm: string
+        custom: string
+        direct: string
+        directHint: string
+        domain: string
+        duplicate: string
+        edit: string
+        empty: string
+        enabled: string
+        error: string
+        group: string
+        header: string
+        inactive: string
+        invalid: string
+        ip: string
+        kind: string
+        kindHint: string
+        leave: string
+        limit: string
+        matched: string
+        miss: string
+        modified: string
+        network: string
+        new: string
+        noGroups: string
+        probe: string
+        probeHint: string
+        process: string
+        reject: string
+        remove: string
+        runtime: string
+        smart: string
+        suffix: string
+        target: string
+        try: string
+        unavailable: string
+        undo: string
+        undoSave: string
+        unloaded: string
+        value: string
+      }
+      run: string
+      save: string
+      scene: {
+        campus: string
+        daily: string
+        development: string
+        economy: string
+        gaming: string
+        research: string
+      }
+      scenes: {
+        campus: string
+        catalog: string
+        checked: string
+        current: string
+        delete: string
+        disabled: string
+        disconnect: string
+        duplicate: string
+        failed: string
+        history: string
+        historyHint: string
+        intro: string
+        invalid: string
+        last: string
+        manage: string
+        mismatch: string
+        new: string
+        next: string
+        noChange: string
+        noHistory: string
+        only: string
+        recovered: string
+        repair: string
+        restore: string
+        review: string
+        saved: string
+        saveFirst: string
+        switch: string
+        working: string
+      }
+      section: {
+        analysis: string
+        network: string
+        policy: string
+        system: string
+        work: string
+      }
+      select: string
+      storageRead: string
+      strategy: {
+        balanced: string
+        custom: string
+        economy: string
+        jitter: string
+        latency: string
+        stable: string
+      }
+      trigger: {
+        add: string
+        applied: string
+        auto: string
+        campus: string
+        details: string
+        duplicate: string
+        editor: string
+        hint: string
+        limits: string
+        manual: string
+        network: string
+        networkName: string
+        none: string
+        online: string
+        remove: string
+        resume: string
+        suggest: string
+        title: string
+        when: string
+      }
+      unknown: string
+      wait: string
+      workspace: {
+        account: string
+        again: string
+        all: string
+        busy: string
+        code: string
+        component: string
+        continue: string
+        count: string
+        credentials: string
+        dataHint: string
+        device: string
+        deviceLabel: string
+        empty: string
+        failed: string
+        fav: string
+        folder: string
+        intro: string
+        inventory: string
+        nameHint: string
+        new: string
+        noRecent: string
+        noStorage: string
+        offline: string
+        opening: string
+        pin: string
+        rdp: string
+        rdpHint: string
+        rebind: string
+        recent: string
+        remove: string
+        route: string
+        sftp: string
+        ssh: string
+        started: string
+        tool: string
+        unavailable: string
+        unpin: string
+        url: string
+        urlHint: string
+        web: string
+      }
+    }
     connections: {
+      campus: {
+        access: string
+        address: string
+        auto: string
+        client: string
+        copied: string
+        copy: string
+        customPath: string
+        download: string
+        guide: string
+        hint: {
+          campus: string
+          checking: string
+          conflict: string
+          connected: string
+          inactive: string
+          missing: string
+          portal: string
+          unknown: string
+        }
+        install: string
+        launch: string
+        manage: string
+        opened: string
+        opening: string
+        state: {
+          campus: string
+          checking: string
+          conflict: string
+          connected: string
+          inactive: string
+          missing: string
+          portal: string
+          unknown: string
+        }
+        web: string
+        webHint: string
+        webLogin: string
+      }
       components: {
         actions: {
           active: string
@@ -177,6 +586,179 @@ export interface TranslationResources {
       page: {
         title: string
       }
+      tasks: {
+        clear: string
+        detail: {
+          busy: string
+          confirming: string
+          failed: string
+          partial: string
+        }
+        duration: string
+        empty: string
+        emptyHint: string
+        filter: {
+          active: string
+          all: string
+          attention: string
+          finished: string
+        }
+        hint: string
+        kind: {
+          campusConfigure: string
+          campusLaunch: string
+          check: string
+          diagnostics: string
+          install: string
+          meshConfigure: string
+          meshControl: string
+          meshLaunch: string
+          meshPing: string
+          meshSetup: string
+          profileImport: string
+          profileUpdate: string
+          refresh: string
+          restore: string
+          rules: string
+          scenes: string
+          uninstall: string
+          update: string
+          workspace: string
+        }
+        noMatch: string
+        status: {
+          busy: string
+          cancelled: string
+          completed: string
+          confirming: string
+          failed: string
+          openedSettings: string
+          partial: string
+          queued: string
+          restartRequired: string
+          running: string
+          unverified: string
+          upToDate: string
+        }
+        view: string
+        waiting: string
+      }
+      tools: {
+        action: {
+          campus: string
+          code: string
+          extension: string
+          install: string
+          installPackage: string
+          pair: string
+          ssh: string
+          tailscale: string
+          uninstall: string
+          update: string
+          updatePackage: string
+          windowsUpdate: string
+        }
+        campusUpdate: {
+          ahead: string
+          available: string
+          current: string
+          unavailable: string
+          unknown: string
+        }
+        check: string
+        checking: string
+        confirm: {
+          apps: string
+          automatic: string
+          campusWizard: string
+          editor: string
+          editorChange: string
+          extension: string
+          extensionUpdate: string
+          local: string
+          localWait: string
+          package: string
+          portal: string
+          portalUpdate: string
+          portalUpdateWait: string
+          portalWait: string
+          removeExtension: string
+          removeServer: string
+          removeShared: string
+          removeSsh: string
+          source: string
+          sshClient: string
+          sshServer: string
+          wait: string
+          windowsUpdate: string
+          winget: string
+        }
+        customInstall: string
+        description: {
+          campus: string
+          code: string
+          extension: string
+          sshClient: string
+          sshServer: string
+          tailscale: string
+        }
+        editorRequired: string
+        extensionUpdate: {
+          ahead: string
+          available: string
+          current: string
+          unavailable: string
+          unknown: string
+        }
+        failed: string
+        groups: {
+          editor: string
+          network: string
+          terminal: string
+        }
+        hint: string
+        name: {
+          sshClient: string
+          sshServer: string
+          standalone: string
+        }
+        noVersion: string
+        outcome: {
+          cancelled: string
+          completed: string
+          openedSettings: string
+          restartRequired: string
+          unverified: string
+          upToDate: string
+        }
+        running: string
+        scanning: string
+        sources: string
+        sshUpdate: {
+          available: string
+          checking: string
+          notListed: string
+          unavailable: string
+        }
+        standalone: string
+        state: {
+          installed: string
+          missing: string
+          partial: string
+          unknown: string
+        }
+        stopFirst: string
+        stopped: string
+        summary: string
+        update: {
+          ahead: string
+          available: string
+          current: string
+          unavailable: string
+          unknown: string
+        }
+        windowsOnly: string
+      }
       usage: {
         directDown: string
         directUp: string
@@ -272,9 +854,6 @@ export interface TranslationResources {
           status: {
             systemProxyDisabled: string
             systemProxyEnabled: string
-            tunModeDisabled: string
-            tunModeEnabled: string
-            tunModeServiceRequired: string
           }
           tooltips: {
             systemProxy: string
@@ -344,6 +923,8 @@ export interface TranslationResources {
             tests: string
             traffic: string
           }
+          pin: string
+          pinHint: string
           title: string
         }
         title: string
@@ -386,9 +967,15 @@ export interface TranslationResources {
           idle: string
           offline: string
           system: string
-          tun: string
         }
         stop: string
+        tun: {
+          disabled: string
+          enabled: string
+          offline: string
+          unavailable: string
+          unknown: string
+        }
         waiting: string
         working: string
       }
@@ -427,15 +1014,22 @@ export interface TranslationResources {
             unlock: string
           }
           tabs: {
+            campus: string
+            components: string
             connections: string
+            diagnostics: string
             home: string
             logs: string
             mesh: string
             profiles: string
             proxies: string
             rules: string
+            scenes: string
             settings: string
+            strategy: string
+            tasks: string
             unlock: string
+            workspace: string
           }
         }
         serviceMigration: {

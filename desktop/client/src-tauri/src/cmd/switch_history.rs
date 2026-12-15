@@ -128,6 +128,7 @@ pub async fn record_switch(event: SwitchEvent) {
     if let Ok(path) = history_path() {
         let _ = history.synchronize(&path).await;
     }
+    drop(history);
 }
 
 #[tauri::command]

@@ -4,7 +4,7 @@ import {
   MemoryRounded,
 } from '@mui/icons-material'
 import type { BoxProps, SvgIconProps, TypographyProps } from '@mui/material'
-import { Box, Typography } from '@mui/material'
+import { Box, Typography, useMediaQuery } from '@mui/material'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -21,7 +21,8 @@ export const LayoutTraffic = () => {
   const { t } = useTranslation()
   const { verge } = useVerge()
 
-  const trafficGraph = verge?.traffic_graph ?? true
+  const tall = useMediaQuery('(min-height: 945px)')
+  const trafficGraph = (verge?.traffic_graph ?? true) && tall
   const displayMemory = verge?.enable_memory_usage ?? true
 
   const trafficRef = useRef<TrafficRef>(null)

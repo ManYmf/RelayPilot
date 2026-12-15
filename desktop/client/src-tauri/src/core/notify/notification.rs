@@ -35,6 +35,7 @@ pub enum FrontendEvent<'a> {
         state: crate::core::runstate::RunStateView,
     },
     PendingFailuresChanged,
+    ScenesRequested,
     #[cfg(target_os = "linux")]
     ThemeChanged {
         theme: tauri::Theme,
@@ -406,6 +407,7 @@ fn sample_frontend_events(uid: &String) -> Vec<(FrontendEvent<'_>, &'static str,
             "verge://run-state-changed",
             serde_json::to_value(state).unwrap_or(serde_json::Value::Null),
         ),
+        (FrontendEvent::ScenesRequested, "relay://scenes", json!(null)),
         (
             FrontendEvent::PendingFailuresChanged,
             "verge://pending-failures-changed",
@@ -462,6 +464,7 @@ frontend_events! {
     profile_started: ProfileUpdatePayload = "profile-update-started", FrontendEvent::ProfileUpdateStarted { uid } => ProfileUpdatePayload { uid: uid.to_string() };
     profile_completed: ProfileUpdatePayload = "profile-update-completed", FrontendEvent::ProfileUpdateCompleted { uid } => ProfileUpdatePayload { uid: uid.to_string() };
     run_state: crate::core::runstate::RunStateView = "verge://run-state-changed", FrontendEvent::RunStateChanged { state } => state;
+    scenes_requested: () = "relay://scenes", FrontendEvent::ScenesRequested => ();
     pending_failures: () = "verge://pending-failures-changed", FrontendEvent::PendingFailuresChanged => ();
 }
 

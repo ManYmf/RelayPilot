@@ -12,7 +12,11 @@ if (!$ManifestTool) { throw 'Install the Windows SDK or pass -ManifestTool with 
 & "$PSHOME/pwsh.exe" -NoProfile -NonInteractive -File "$desktop/mesh-tools/Test-MeshOffline.ps1"
 if ($LASTEXITCODE) { throw 'Mesh tool tests failed.' }
 
-foreach ($test in 'test-mesh-install.ps1','test-managed-ssh.ps1','test-standalone.ps1') {
+foreach ($test in @(
+    'test-network-observation.ps1','test-components.ps1','test-component-ssh.ps1','test-ssh-updates.ps1',
+    'test-component-extension.ps1','test-component-packages.ps1','test-mesh-install.ps1',
+    'test-managed-ssh.ps1','test-standalone.ps1'
+)) {
     & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -NonInteractive -File "$PSScriptRoot/$test"
     if ($LASTEXITCODE) { throw "Offline component test failed: $test" }
 }
@@ -47,5 +51,5 @@ foreach ($name in 'APPDATA','LOCALAPPDATA','TEMP','TMP') {
     [Environment]::SetEnvironmentVariable($name, $dir.FullName, 'Process')
 }
 Set-Location src-tauri
-& $copy 'mesh::' 'campus::' 'enhance::use_tun_tests::'
+& $copy 'network::' 'components::' 'mesh::' 'campus::' 'enhance::use_tun_tests::'
 if ($LASTEXITCODE) { throw 'Mesh integration tests failed.' }

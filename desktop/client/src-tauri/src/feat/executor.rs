@@ -21,6 +21,7 @@ use tokio::sync::MutexGuard;
 pub(super) enum Patch<'a> {
     Verge { patch: &'a IVerge, persist: bool },
     Clash(&'a Mapping),
+    Tun { clash: &'a Mapping, verge: &'a IVerge },
 }
 
 async fn ensure_restart(manager: &CoreManager) -> Result<()> {
@@ -117,19 +118,33 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
     let transaction = match patch {
         Patch::Verge { .. } => DraftTransaction::begin(vec![&verge, &runtime])?,
         Patch::Clash(_) => DraftTransaction::begin(vec![&clash, &runtime])?,
+        Patch::Tun { .. } => DraftTransaction::begin(vec![&clash, &verge, &runtime])?,
     };
     let original_runtime = runtime.data_arc();
     let mut snapshots = capture_config_files().await?;
     let empty = IVerge::default();
     let verge_patch = match &patch {
-        Patch::Verge { patch, .. } => patch,
+        Patch::Verge { patch, .. } | Patch::Tun { verge: patch, .. } => patch,
         Patch::Clash(_) => &empty,
     };
     match &patch {
         Patch::Verge { patch, .. } => verge.edit_draft(|draft| draft.patch_config(patch)),
         Patch::Clash(patch) => clash.edit_draft(|draft| draft.patch_config(patch)),
+        Patch::Tun {
+            clash: tun,
+            verge: apps,
+        } => {
+            clash.edit_draft(|draft| draft.patch_config(tun));
+            verge.edit_draft(|draft| draft.patch_config(apps));
+        }
     }
     let result: Result<()> = async {
+        // Both files are covered by the same snapshot. A failed write must not
+        // activate half of a TUN edit in the running core.
+        if matches!(patch, Patch::Tun { .. }) {
+            clash.latest_arc().save_config().await?;
+            verge.latest_arc().save_file().await?;
+        }
         for effect in effects.iter().copied() {
             let result = Box::pin(ensure_effect(effect, verge_patch, manager, &update)).await;
             if matches!(patch, Patch::Clash(_)) && matches!(effect, Effect::TrayMenu | Effect::TrayIcon) {
@@ -141,7 +156,7 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
         }
         match patch {
             Patch::Verge { persist: true, .. } => verge.latest_arc().save_file().await?,
-            Patch::Verge { persist: false, .. } => {}
+            Patch::Verge { persist: false, .. } | Patch::Tun { .. } => {}
             Patch::Clash(_) => clash.latest_arc().save_config().await?,
         }
         Ok(())
@@ -177,6 +192,10 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
             announce(Refresh::Verge);
         }
         Patch::Clash(_) => announce(Refresh::Clash),
+        Patch::Tun { .. } => {
+            announce(Refresh::Clash);
+            announce(Refresh::Verge);
+        }
     }
     Ok(())
 }

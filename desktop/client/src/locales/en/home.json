@@ -30,8 +30,14 @@
       "offline": "Core is offline",
       "both": "System proxy and TUN active",
       "system": "System proxy connected",
-      "tun": "TUN is active",
       "idle": "System proxy is off"
+    },
+    "tun": {
+      "enabled": "Enabled",
+      "disabled": "Off",
+      "offline": "Configured, core offline",
+      "unavailable": "Configured, unavailable",
+      "unknown": "Status unknown"
     },
     "noProfile": "No subscription or local profile selected",
     "working": "Applying…",
@@ -48,7 +54,7 @@
     },
     "detecting": "Monitoring {{group}} · {{node}}",
     "waiting": "{{group}} · waiting for a valid node probe",
-    "manage": "Manage smart selection",
+    "manage": "Manage group",
     "manual": "Use existing policy (smart selection off)",
     "importGroup": "Smart group (optional)",
     "importGroupHelp": "Only this manual group will switch automatically. Your existing routing rules still apply.",
@@ -72,6 +78,8 @@
       "proxyMode": "Proxy Mode"
     },
     "settings": {
+      "pin": "Pin network shortcuts",
+      "pinHint": "Home shows shortcuts automatically for active connections, enabled automation and route conflicts. Select a shortcut to keep it visible.",
       "cards": {
         "profile": "Profile Card",
         "currentProxy": "Current Proxy Card",
@@ -91,10 +99,7 @@
     "proxyTun": {
       "status": {
         "systemProxyEnabled": "System Proxy Enabled",
-        "systemProxyDisabled": "System Proxy Disabled",
-        "tunModeServiceRequired": "TUN Mode Service Required",
-        "tunModeEnabled": "TUN Mode Enabled",
-        "tunModeDisabled": "TUN Mode Disabled"
+        "systemProxyDisabled": "System Proxy Disabled"
       },
       "tooltips": {
         "systemProxy": "System Proxy Info",

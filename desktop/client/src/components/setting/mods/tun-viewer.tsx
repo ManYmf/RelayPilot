@@ -29,11 +29,11 @@ import {
   Switch,
   TooltipIcon,
 } from '@/components/base'
-import { useClash } from '@/hooks/use-clash'
-import { useVerge } from '@/hooks/use-verge'
 import {
-  enhanceProfiles,
+  getTunSettings,
   listTunBypassApps,
+  saveTunSettings,
+  type TunSettings,
   type TunBypassApp,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
@@ -60,7 +60,8 @@ const splitBypassApps = (value: string) => {
   const seen = new Set<string>()
   const items: string[] = []
   for (const raw of value.split(BYPASS_SPLIT_PATTERN)) {
-    const trimmed = raw.trim()
+    const trimmed =
+      OS === 'windows' ? raw.trim().replaceAll('/', '\\') : raw.trim()
     if (!trimmed) continue
     const key = normalizeBypassKey(trimmed)
     if (!seen.has(key)) {
@@ -81,28 +82,32 @@ const ensureTrailingSeparator = (dirPath: string) => {
     : `${dirPath}${separator}`
 }
 
+const toTunValues = ({ tun, bypassApps }: TunSettings) => ({
+  stack: tun.stack ?? 'mips',
+  device: tun.device ?? (OS === 'macos' ? 'utun1024' : 'Mihomo'),
+  autoRoute: tun['auto-route'] ?? true,
+  routeExcludeAddress: (tun['route-exclude-address'] ?? []).join(','),
+  bypassApps: bypassApps.join('\n'),
+  autoRedirect: tun['auto-route'] !== false && !!tun['auto-redirect'],
+  autoDetectInterface: tun['auto-detect-interface'] ?? true,
+  dnsHijack: tun['dns-hijack'] ?? ['any:53'],
+  strictRoute: tun['strict-route'] ?? false,
+  mtu: tun.mtu ?? 1500,
+  dnsMode: tun['dns-mode'] ?? '',
+})
+
+const defaultTunValues = toTunValues({ tun: {}, bypassApps: [] })
+
 export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const { t } = useTranslation()
 
-  const { clash, mutateClash, patchClash } = useClash()
-  const { verge, mutateVerge, patchVerge } = useVerge()
+  const [saved, setSaved] = useState<TunSettings>()
+  const [saving, setSaving] = useState(false)
 
   const [open, setOpen] = useState(false)
   const [runningApps, setRunningApps] = useState<TunBypassApp[]>([])
   const [loadingApps, setLoadingApps] = useState(false)
-  const [values, setValues] = useState({
-    stack: 'mips',
-    device: OS === 'macos' ? 'utun1024' : 'Mihomo',
-    autoRoute: true,
-    routeExcludeAddress: '',
-    bypassApps: '',
-    autoRedirect: false,
-    autoDetectInterface: true,
-    dnsHijack: ['any:53'],
-    strictRoute: false,
-    mtu: 1500,
-    dnsMode: '',
-  })
+  const [values, setValues] = useState(defaultTunValues)
 
   const refreshRunningApps = useLockFn(async () => {
     if (OS !== 'windows') return
@@ -136,30 +141,21 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
     return keys
   }, [values.bypassApps])
 
-  useImperativeHandle(ref, () => ({
-    open: () => {
+  const openSettings = useLockFn(async () => {
+    try {
+      const settings = await getTunSettings()
+      setSaved(settings)
+      setValues(toTunValues(settings))
+      setRunningApps([])
       setOpen(true)
-      const nextAutoRoute = clash?.tun['auto-route'] ?? true
-      const rawAutoRedirect = clash?.tun['auto-redirect'] ?? false
-      const computedAutoRedirect =
-        OS === 'linux' ? (nextAutoRoute ? rawAutoRedirect : false) : false
-      setValues({
-        stack: clash?.tun.stack ?? 'mips',
-        device: clash?.tun.device ?? (OS === 'macos' ? 'utun1024' : 'Mihomo'),
-        autoRoute: nextAutoRoute,
-        routeExcludeAddress: (clash?.tun['route-exclude-address'] ?? []).join(
-          ',',
-        ),
-        bypassApps: (verge?.relay_tun_bypass_apps ?? []).join('\n'),
-        autoRedirect: computedAutoRedirect,
-        autoDetectInterface: clash?.tun['auto-detect-interface'] ?? true,
-        dnsHijack: clash?.tun['dns-hijack'] ?? ['any:53'],
-        strictRoute: clash?.tun['strict-route'] ?? false,
-        mtu: clash?.tun.mtu ?? 1500,
-        dnsMode: clash?.tun['dns-mode'] ?? '',
-      })
       void refreshRunningApps()
-    },
+    } catch (err: any) {
+      showNotice.error(err)
+    }
+  })
+
+  useImperativeHandle(ref, () => ({
+    open: () => void openSettings(),
     close: () => setOpen(false),
   }))
 
@@ -202,6 +198,7 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
   })
 
   const onSave = useLockFn(async () => {
+    if (!saved) return
     try {
       const routeExcludeAddress = routeExcludeAddressItems
       const bypassApps = splitBypassApps(values.bypassApps)
@@ -213,14 +210,10 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
         return
       }
 
-      const tun: IConfigData['tun'] = {
+      const tun: TunSettings['tun'] = {
+        ...saved.tun,
         stack: values.stack,
-        device:
-          values.device === ''
-            ? OS === 'macos'
-              ? 'utun1024'
-              : 'Mihomo'
-            : values.device,
+        device: values.device || defaultTunValues.device,
         'auto-route': values.autoRoute,
         'route-exclude-address': routeExcludeAddress,
         ...(OS === 'linux'
@@ -232,34 +225,20 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
         'dns-hijack': values.dnsHijack[0] === '' ? [] : values.dnsHijack,
         'dns-mode': values.dnsMode,
         'strict-route': values.strictRoute,
-        mtu: values.mtu ?? 1500,
+        mtu: Number.isFinite(values.mtu) ? values.mtu : 1500,
       }
-      await patchVerge({ relay_tun_bypass_apps: bypassApps })
-      await mutateVerge(
-        (old) => ({
-          ...old,
-          relay_tun_bypass_apps: bypassApps,
-        }),
-        false,
-      )
-      await patchClash({ tun })
-      await mutateClash(
-        (old) => ({
-          ...old!,
-          tun,
-        }),
-        false,
-      )
+      setSaving(true)
+      await mutate(() => saveTunSettings(saved, { tun, bypassApps }), {
+        id: 'save-tun-settings',
+        revalidate: [['getRuntimeConfig'], ['getVergeConfig']],
+        errorNotice: false,
+      })
       setOpen(false)
       showNotice.success('settings.modals.tun.messages.applied')
-      void mutate(() => enhanceProfiles(), {
-        id: 'enhance-profiles',
-        errorNotice: false,
-      }).catch((err: any) => {
-        showNotice.error(err)
-      })
     } catch (err: any) {
       showNotice.error(err)
+    } finally {
+      setSaving(false)
     }
   })
 
@@ -272,53 +251,8 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
           <Button
             variant="outlined"
             size="small"
-            onClick={async () => {
-              const tun: IConfigData['tun'] = {
-                stack: 'mips',
-                device: OS === 'macos' ? 'utun1024' : 'Mihomo',
-                'auto-route': true,
-                ...(OS === 'linux'
-                  ? {
-                      'auto-redirect': false,
-                    }
-                  : {}),
-                'auto-detect-interface': true,
-                'dns-hijack': ['any:53'],
-                'route-exclude-address': [],
-                'dns-mode': '',
-                'strict-route': false,
-                mtu: 1500,
-              }
-              setValues({
-                stack: 'mips',
-                device: OS === 'macos' ? 'utun1024' : 'Mihomo',
-                autoRoute: true,
-                routeExcludeAddress: '',
-                bypassApps: '',
-                autoRedirect: false,
-                autoDetectInterface: true,
-                dnsHijack: ['any:53'],
-                strictRoute: false,
-                mtu: 1500,
-                dnsMode: '',
-              })
-              await patchVerge({ relay_tun_bypass_apps: [] })
-              await mutateVerge(
-                (old) => ({
-                  ...old,
-                  relay_tun_bypass_apps: [],
-                }),
-                false,
-              )
-              await patchClash({ tun })
-              await mutateClash(
-                (old) => ({
-                  ...old!,
-                  tun,
-                }),
-                false,
-              )
-            }}
+            disabled={saving}
+            onClick={() => setValues(defaultTunValues)}
           >
             {t('shared.actions.resetToDefault')}
           </Button>
@@ -327,8 +261,9 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
       contentSx={{ width: 450 }}
       okBtn={t('shared.actions.save')}
       cancelBtn={t('shared.actions.cancel')}
-      onClose={() => setOpen(false)}
-      onCancel={() => setOpen(false)}
+      loading={saving}
+      onClose={() => !saving && setOpen(false)}
+      onCancel={() => !saving && setOpen(false)}
       onOk={onSave}
     >
       <List>
@@ -519,7 +454,9 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
           }
           renderHeader={(modeToggle) => (
             <>
-              <ListItem sx={{ padding: '8px 2px 4px' }}>
+              <ListItem
+                sx={{ padding: '8px 2px 4px', flexWrap: 'wrap', gap: 0.5 }}
+              >
                 <ListItemText
                   primary={t('settings.modals.tun.fields.bypassApps')}
                 />
@@ -566,6 +503,11 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
                     size="small"
                     fullWidth
                     displayEmpty
+                    inputProps={{
+                      'aria-label': t(
+                        'settings.modals.tun.actions.pickRunningApp',
+                      ),
+                    }}
                     value=""
                     disabled={loadingApps}
                     sx={{ '& > .MuiSelect-select': { py: '5px' } }}
