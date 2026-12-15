@@ -9,7 +9,7 @@ Run these commands in PowerShell 7 from the repository's `desktop` directory. Pr
 
 Pass `-SevenZip "C:\path\to\7z.exe"` to setup when 7-Zip is outside PATH and the usual install location. Setup verifies the input archive hashes before use. It provisions Node 26.13.0, pnpm 12.16.1, Rust 1.99.1 and NSIS 3.13 within `.buildcache`. It reads the upstream installer as an archive. Package builds the optional private service helpers first, builds the TypeScript frontend and Rust application from the local fork, and then invokes the stock Tauri NSIS template with RelayPilot's installer hooks. The release build uses 16 codegen units, optimization level 2, no LTO, and no Rust debug information. An unsigned Windows installer is written to `.buildcache\target\release\bundle\nsis\RelayPilot_3.0.1_x64-setup.exe`.
 
-The 3.0.1 Windows release is distributed manually. Publish the installer, source archive, Chinese guide and SHA-256 checksums on the tagged release. Keep the signed update channel on its existing release until a new signed manifest is available.
+Ordinary builds stay local. To publish the verified installer and preserve the signed update channel, see [Publish a Windows release](#publish-a-windows-release).
 
 | Component | Source or location |
 | --- | --- |
@@ -25,14 +25,42 @@ The 3.0.1 Windows release is distributed manually. Publish the installer, source
 
 To verify a build without launching or installing it, run `build/verify-package.ps1 -Installer <path-to-setup.exe>`. This extracts the NSIS payload into the local cache and compares SHA-256 digests with the compiled application, fork-specific service tools, the metered stable and stock alpha Mihomo binaries, usage collector and its runtime, geographic databases, license and WebView2 bootstrapper.
 
-## Publish a Windows update
+## Publish a Windows release
 
-Use the existing private signing key and its matching `.pub` file outside the checkout. Protect both the key and its offline backup. A replacement key cannot sign updates for installations that trust the current one. For a separate fork, generate a separate Tauri key pair and change the pinned public key and release URLs. Never put the private key in an installer, repository or release.
+Run from `desktop` in PowerShell 7.4+ with Python 3.11+ (the full package build uses the Python toolchain above). Use GitHub credentials with Contents write permission for `ManYmf/RelayPilot` through `GH_TOKEN`, `GITHUB_TOKEN` or Git Credential Manager. Keep tokens out of command lines, release notes and the checkout.
 
-1. Bump the stable version in `client/package.json`, `client/src-tauri/tauri.conf.json`, `client/src-tauri/Cargo.toml` and the matching Cargo.lock entry. Build the installer as above.
-2. Run `pwsh -NoProfile -File build/sign-update.ps1 -Notes "Release notes" -SigningKey "path/to/release.key"` from the desktop directory. The separate signing step keeps keys out of ordinary builds. The tool checks payloads and version, binds the version in the Tauri signature and tests the manifest with the updater plugin. This signature is independent of Windows Authenticode.
-3. Create a draft GitHub release at the matching `vX.Y.Z` tag. Upload the installer, its detached `.sig`, `latest.json` and `SHA256SUMS.txt` from `.buildcache/release-X.Y.Z`. Publish as the latest stable release after verifying all uploaded digests. Keep previews marked as prereleases.
-4. Run `.buildcache/target/release/examples/verify-update.exe .buildcache/release-X.Y.Z --online` to check the public manifest and downloaded installer with a simulated older client. This verifier never installs anything.
+For a new stable release, update `client/package.json`, `client/src-tauri/tauri.conf.json`, `client/src-tauri/Cargo.toml` and its `client/Cargo.lock` entry. Update the release links and instructions in `使用说明.md` and the repository README. Commit and push the exact source revision before publishing. Keep previews and prereleases out of this workflow.
+
+```powershell
+# Build and publish a stable manual installer in one step.
+.\build\package.ps1 -Publish -Notes "Summary of this release"
+```
+
+Add `-DryRun` to the build command to rehearse it without publishing. `-Offline` cannot be combined with publishing or a dry run. `-SevenZip` and `-Python` accept custom executable paths.
+
+For a build already produced by `package.ps1`, use the separate entry point. The first and last commands below only read GitHub. A dry run can also stage the current version to rehearse a release.
+
+```powershell
+.\build\publish.ps1 -DryRun -Notes "Summary of this release"
+.\build\publish.ps1 -Notes "Summary of this release"
+.\build\publish.ps1 -VerifyOnly
+```
+
+- Default publication needs no signing key. The publisher checks the existing Latest manifest against the signed release it references, including the original GitHub asset digests, detached signature, version and installer. The Windows updater verifies the signature with the client's pinned key. Cached downloads under `.buildcache/release-channel` are reused only if they still match GitHub's digests.
+- The new release includes a byte-for-byte copy of `latest.json`, the new installer, an archive of the committed source, the Chinese guide and `SHA256SUMS.txt`. Inspect the staged files under `.buildcache/publish/vX.Y.Z/manual`. Retain the original signed release, tag and downloads. Even after several manual releases, the updater continues to use its version-specific signed installer. The manual release becomes GitHub Latest without being offered as an in-app update.
+- The publisher verifies the draft uploads before publishing, checks the public tag, assets and manifest, then promotes the release to Latest. If the public check fails after promotion, it attempts to restore the previously verified Latest only while the new release still owns that position. A failure before promotion can leave a draft or a published non-Latest release. Rerun `publish.ps1` with the **same build, source commit and notes** to resume. Conflicting assets are never overwritten. If another publisher changed Latest, inspect both releases first.
+- `-VerifyOnly` checks the actual public endpoint and downloads the signed installer with the Tauri updater, without installing or launching it. It requires the configured build environment, but no locally packaged installer. `-DryRun` verifies the local installer, stages files and checks the existing channel. Neither mode creates a draft, tag or release.
+- Run the publishing regression tests offline with `python -m unittest discover -s build -p test_publish_release.py`.
+
+### Optional signed update
+
+Only use this route when intentionally advancing automatic updates. Keep the existing private signing key, its matching `.pub` file and a backup outside the checkout. A replacement key cannot sign updates for clients that trust the current key. This Tauri signature is independent of Windows Authenticode.
+
+```powershell
+.\build\sign-update.ps1 -Notes "Release notes" -SigningKey "path/to/release.key" -Publish
+```
+
+Without `-Publish` the signing step only prepares `.buildcache/release-X.Y.Z`. To preview or publish those files separately, run `publish.ps1 -Signed -DryRun` or `publish.ps1 -Signed -Notes "Release notes"`. The signed route verifies the new manifest and detached signature against the exact staged installer before publication. Ordinary publishing ignores any leftover signed files.
 
 ## Check Windows mesh integration
 

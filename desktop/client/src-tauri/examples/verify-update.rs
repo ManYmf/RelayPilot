@@ -7,12 +7,20 @@ use tauri::test::{mock_builder, mock_context, noop_assets};
 use tauri_plugin_updater::UpdaterExt as _;
 
 fn main() -> Result<()> {
-    let dir = PathBuf::from(std::env::args_os().nth(1).context("supply the release directory")?);
-    let version = env!("CARGO_PKG_VERSION");
+    let mut args = std::env::args_os().skip(1);
+    let dir = PathBuf::from(args.next().context("supply the release directory")?);
+    let (mut channel, mut online) = (false, false);
+    for arg in args {
+        match arg.to_str() {
+            Some("--channel") => channel = true,
+            Some("--online") => online = true,
+            _ => anyhow::bail!("expected --channel or --online"),
+        }
+    }
     let manifest: Value = serde_json::from_slice(&fs::read(dir.join("latest.json"))?)?;
-    ensure!(manifest["version"] == version);
-    let asset = format!("RelayPilot_{version}_x64-setup.exe");
-    let url = format!("https://github.com/ManYmf/RelayPilot/releases/download/v{version}/{asset}");
+    let version = manifest["version"].as_str().context("missing version")?;
+    // A manual release can carry an older, signed update. Signing still requires an exact build match.
+    ensure!(channel || version == env!("CARGO_PKG_VERSION"), "wrong build version");
     let config: Value = serde_json::from_str(include_str!("../tauri.windows.conf.json"))?;
     let mut context = mock_context(noop_assets());
     context
@@ -25,6 +33,9 @@ fn main() -> Result<()> {
         .build(context)?;
     let updater = app.handle().updater()?;
     let update = updater.restore_update(manifest.clone())?.context("missing update")?;
+    ensure!(update.version == version, "noncanonical update version");
+    let asset = format!("RelayPilot_{version}_x64-setup.exe");
+    let url = format!("https://github.com/ManYmf/RelayPilot/releases/download/v{version}/{asset}");
     ensure!(update.download_url.as_str() == url);
     ensure!(update.signature == fs::read_to_string(dir.join(format!("{asset}.sig")))?.trim());
     let mut bytes = fs::read(dir.join(asset))?;
@@ -35,7 +46,7 @@ fn main() -> Result<()> {
     ensure!(forged.verify(&bytes).is_err(), "version substitution accepted");
     bytes[0] ^= 1;
     ensure!(update.verify(&bytes).is_err(), "modified installer accepted");
-    if std::env::args().nth(2).as_deref() == Some("--online") {
+    if online {
         tauri::async_runtime::block_on(async {
             let remote = updater.check().await?.context("no release from GitHub")?;
             ensure!(remote.raw_json == manifest, "published update manifest differs");

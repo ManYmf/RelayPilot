@@ -2,7 +2,9 @@
 param(
     [Parameter(Mandatory)][string]$Notes,
     [string]$SigningKey = (Join-Path $env:USERPROFILE '.tauri/RelayPilot/release.key'),
-    [string]$SevenZip
+    [string]$SevenZip,
+    [switch]$Publish,
+    [string]$Python = 'python'
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/local-env.ps1"
@@ -53,3 +55,6 @@ try {
     Write-Output "Signed release ready in $out"
     $checks
 } finally { Pop-Location }
+if ($Publish) {
+    & "$PSScriptRoot/publish.ps1" -Signed -Notes $Notes -SevenZip $SevenZip -Python $Python
+}

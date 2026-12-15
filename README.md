@@ -24,5 +24,5 @@ RelayPilot 在「控制中心」集中管理系统代理、TUN、南大 VPN、�
 
 ## 源码与文档
 
-- Windows 正式版的[使用说明](./desktop/使用说明.md)、[构建说明](./desktop/build/README.md)和[客户端源码](./desktop/client/)。
+- Windows 正式版的[使用说明](./desktop/使用说明.md)、[构建说明](./desktop/build/README.md)、[发布流程](./desktop/build/README.md#publish-a-windows-release)和[客户端源码](./desktop/client/)。
 - v1.0.0 便携版的 [Windows x64 压缩包](https://github.com/ManYmf/RelayPilot/releases/download/v1.0.0/RelayPilot-Windows-x64.zip)、[使用说明](./使用说明.md)和[对应源码](https://github.com/ManYmf/RelayPilot/tree/v1.0.0)。

@@ -1,5 +1,14 @@
 #Requires -Version 7.0
-param([switch]$Offline, [string]$Python = 'python')
+[CmdletBinding()]
+param(
+    [switch]$Offline,
+    [string]$Python = 'python',
+    [switch]$Publish,
+    [Alias('WhatIf')][switch]$DryRun,
+    [string]$Notes = '',
+    [string]$SevenZip
+)
+if ($Offline -and ($Publish -or $DryRun)) { throw 'Use publish.ps1 when back online to publish an offline build.' }
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/local-env.ps1"
 if ($Offline) { $env:CARGO_NET_OFFLINE = "true" }
@@ -26,3 +35,6 @@ try {
     $product = (Get-Content -Raw -LiteralPath 'src-tauri/tauri.windows.conf.json' | ConvertFrom-Json).productName
     Get-FileHash -LiteralPath "$env:CARGO_TARGET_DIR/release/bundle/nsis/${product}_${version}_x64-setup.exe"
 } finally { Pop-Location }
+if ($Publish -or $DryRun) {
+    & "$PSScriptRoot/publish.ps1" -DryRun:$DryRun -Notes $Notes -SevenZip $SevenZip -Python $Python
+}

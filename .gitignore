@@ -33,6 +33,8 @@
 !/desktop/
 !/desktop/build/
 !/desktop/build/*.ps1
+!/desktop/build/publish_release.py
+!/desktop/build/test_publish_release.py
 !/desktop/build/README.md
 !/desktop/examples/
 !/desktop/examples/*.yaml
