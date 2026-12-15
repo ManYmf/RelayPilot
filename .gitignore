@@ -38,6 +38,10 @@
 !/desktop/build/README.md
 !/desktop/examples/
 !/desktop/examples/*.yaml
+!/desktop/examples/nju-routing/
+!/desktop/examples/nju-routing/RelayPilot-NJU.js
+!/desktop/examples/nju-routing/README.md
+!/desktop/examples/nju-routing/routing.test.cjs
 !/desktop/使用说明.md
 !/desktop/mesh-tools/
 !/desktop/mesh-tools/*.ps1
