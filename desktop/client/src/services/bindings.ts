@@ -104,6 +104,13 @@ export const commands = {
     __TAURI_INVOKE<string[]>('get_network_interfaces'),
   getSystemHostname: () => __TAURI_INVOKE<string>('get_system_hostname'),
   restartApp: () => __TAURI_INVOKE<null>('restart_app'),
+  checkAppUpdate: () =>
+    __TAURI_INVOKE<{
+      version: string
+      body: string | null
+      available: boolean
+      signed: boolean
+    } | null>('check_app_update'),
   installUpdate: (version: string, onEvent: Channel<DownloadEvent>) =>
     __TAURI_INVOKE<boolean>('install_update', { version, onEvent }),
   cancelUpdateDownload: () => __TAURI_INVOKE<void>('cancel_update_download'),
@@ -326,6 +333,13 @@ export const commands = {
 }
 
 /* Types */
+export type AppUpdateInfo = {
+  version: string
+  body: string | null
+  available: boolean
+  signed: boolean
+}
+
 export type AutoProxy = {
   enable: boolean
   url: string

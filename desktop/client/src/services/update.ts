@@ -5,7 +5,13 @@ import {
 } from '@tauri-apps/plugin-updater'
 import { compareVersions as compareSemver } from 'compare-versions'
 
+import { checkAppUpdate } from '@/services/cmds'
+import getSystem from '@/utils/get-system'
 import { version as appVersion } from '@root/package.json'
+
+export type SafeUpdateInfo = Pick<Update, 'version' | 'body' | 'available'> & {
+  signed?: boolean
+}
 
 const SEMVER_FULL_REGEX =
   /^\d+(?:\.\d+){1,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
@@ -71,7 +77,22 @@ const localVersionNormalized = normalizeVersion(appVersion)
 
 export const checkUpdateSafe = async (
   options?: CheckOptions,
-): Promise<Pick<Update, 'version' | 'body' | 'available'> | null> => {
+): Promise<SafeUpdateInfo | null> => {
+  if (getSystem() === 'windows') {
+    const result = await checkAppUpdate()
+    if (!result) return null
+    const remoteVersion =
+      ensureSemver(result.version) ?? extractSemver(result.version)
+    const comparison = compareVersions(remoteVersion, localVersionNormalized)
+    if (comparison !== null && comparison <= 0) return null
+    return {
+      version: result.version,
+      body: result.body ?? undefined,
+      available: result.available,
+      signed: result.signed,
+    }
+  }
+
   const result = await check(options ?? {})
   if (!result) return null
 
@@ -91,7 +112,7 @@ export const checkUpdateSafe = async (
   }
   if (comparison !== null && comparison <= 0 && !isBuildToStable) return null
 
-  return { version, body, available }
+  return { version, body, available, signed: true }
 }
 
 export type { CheckOptions }

@@ -19,6 +19,7 @@ import type {
 } from './bindings'
 
 export type {
+  AppUpdateInfo,
   RunningMode,
   RunStateView as RunState,
   FailedOperation,
@@ -345,6 +346,10 @@ export async function upgradeClashCore(force = false) {
 
 export async function restartApp() {
   return commands.restartApp()
+}
+
+export async function checkAppUpdate() {
+  return commands.checkAppUpdate()
 }
 
 export async function installUpdate(

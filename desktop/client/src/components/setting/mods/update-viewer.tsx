@@ -1,4 +1,4 @@
-import { alpha, Box, Button, LinearProgress } from '@mui/material'
+import { alpha, Box, Button, Chip, LinearProgress } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import type { Ref } from 'react'
 import {
@@ -303,14 +303,27 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
             component="span"
             sx={{
               minWidth: 0,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 1,
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
             }}
           >
-            {t('settings.modals.update.title', {
-              version: updateInfo?.version ?? '',
-            })}
+            <span>
+              {t('settings.modals.update.title', {
+                version: updateInfo?.version ?? '',
+              })}
+            </span>
+            {updateInfo?.signed === false && (
+              <Chip
+                size="small"
+                variant="outlined"
+                color="primary"
+                label="GitHub Release"
+              />
+            )}
           </Box>
           <Button
             variant="contained"
