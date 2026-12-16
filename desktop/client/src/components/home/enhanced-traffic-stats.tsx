@@ -57,25 +57,31 @@ const CompactStatCard = memo(
       return palette.primary.main
     }, [theme.palette, color])
 
+    const isDark = theme.palette.mode === 'dark'
+
     return (
       <Paper
         elevation={0}
         sx={{
           display: 'flex',
           alignItems: 'center',
-          borderRadius: 2,
-          bgcolor: alpha(colorValue, 0.05),
-          border: `1px solid ${alpha(colorValue, 0.15)}`,
-          padding: '8px',
-          transition: 'all 0.2s ease-in-out',
+          borderRadius: 2.5,
+          background: isDark
+            ? `linear-gradient(135deg, ${alpha(colorValue, 0.12)} 0%, ${alpha(colorValue, 0.04)} 100%)`
+            : `linear-gradient(135deg, ${alpha(colorValue, 0.08)} 0%, ${alpha(colorValue, 0.025)} 100%)`,
+          border: `1px solid ${alpha(colorValue, isDark ? 0.22 : 0.16)}`,
+          boxShadow: isDark
+            ? 'inset 0 1px 0 rgba(255, 255, 255, 0.05)'
+            : 'inset 0 1px 0 rgba(255, 255, 255, 0.85)',
+          padding: '10px',
+          transition:
+            'transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, box-shadow 220ms ease, background 200ms ease',
           cursor: onClick ? 'pointer' : 'default',
-          '&:hover': onClick
-            ? {
-                bgcolor: alpha(colorValue, 0.1),
-                border: `1px solid ${alpha(colorValue, 0.3)}`,
-                boxShadow: `0 4px 8px rgba(0,0,0,0.05)`,
-              }
-            : {},
+          '&:hover': {
+            borderColor: alpha(colorValue, isDark ? 0.38 : 0.3),
+            boxShadow: `0 8px 18px -10px ${alpha(colorValue, isDark ? 0.45 : 0.3)}`,
+            ...(onClick ? { transform: 'translateY(-1px)' } : {}),
+          },
         }}
         onClick={onClick}
       >
@@ -83,15 +89,18 @@ const CompactStatCard = memo(
         <Grid
           component="div"
           sx={{
-            mr: 1,
+            mr: 1.25,
             ml: '2px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            width: 32,
-            height: 32,
+            width: 34,
+            height: 34,
+            flexShrink: 0,
             borderRadius: '50%',
-            bgcolor: alpha(colorValue, 0.1),
+            background: `linear-gradient(135deg, ${alpha(colorValue, isDark ? 0.24 : 0.16)} 0%, ${alpha(colorValue, 0.06)} 100%)`,
+            border: `1px solid ${alpha(colorValue, isDark ? 0.3 : 0.2)}`,
+            boxShadow: `0 4px 12px -4px ${alpha(colorValue, 0.42)}`,
             color: colorValue,
           }}
         >
@@ -100,7 +109,12 @@ const CompactStatCard = memo(
 
         {/* 文本内容 */}
         <Grid component="div" sx={{ flexGrow: 1, minWidth: 0 }}>
-          <Typography variant="caption" color="text.secondary" noWrap>
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            noWrap
+            sx={{ display: 'block', fontWeight: 500 }}
+          >
             {title}
           </Typography>
           <Grid
@@ -110,7 +124,12 @@ const CompactStatCard = memo(
             <Typography
               variant="body1"
               noWrap
-              sx={{ mr: 0.5, fontWeight: 'bold' }}
+              sx={{
+                mr: 0.5,
+                fontWeight: 700,
+                fontVariantNumeric: 'tabular-nums',
+                letterSpacing: '-0.02em',
+              }}
             >
               {value}
             </Typography>
@@ -185,11 +204,16 @@ export const EnhancedTrafficStats = () => {
       <Paper
         elevation={0}
         sx={{
-          height: 130,
+          height: 138,
           cursor: 'pointer',
-          border: `1px solid ${alpha(theme.palette.divider, 0.2)}`,
-          borderRadius: 2,
+          border: '1px solid var(--rp-border-subtle)',
+          borderRadius: 2.5,
           overflow: 'hidden',
+          background:
+            theme.palette.mode === 'dark'
+              ? 'rgba(6, 16, 15, 0.52)'
+              : 'rgba(13, 124, 102, 0.035)',
+          boxShadow: 'var(--rp-specular-top)',
         }}
         onClick={() => trafficRef.current?.toggleStyle()}
       >
@@ -198,7 +222,7 @@ export const EnhancedTrafficStats = () => {
         </div>
       </Paper>
     )
-  }, [trafficGraph, pageVisible, theme.palette.divider])
+  }, [trafficGraph, pageVisible, theme.palette.mode])
 
   // 使用useMemo计算统计卡片配置
   const statCards = useMemo(() => {

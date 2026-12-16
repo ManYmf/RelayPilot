@@ -19,6 +19,13 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v3.1.0 · Windows 正式版
+
+- 优化全站视觉设计，升级白瓷翡翠与黑曜极光双主题配色及半透明玻璃态卡片材质。
+- 优化「控制中心」顶部概览区与侧边栏导航，新增动态极光光晕、发光指示条及快捷键帽样式。
+- 优化实时流量折线图与统计卡片，新增渐变面积填充、柔和光晕与等宽数值展示。
+- 统一「互联网代理」、「订阅管理」、「系统设置」和「流媒体解锁」页面暗色材质并消除选中抖动。
+
 ## v3.0.1 · Windows 正式版
 
 - 恢复「虚拟网卡模式」的「直连放行应用」，支持选择运行中的应用、程序文件或目录。

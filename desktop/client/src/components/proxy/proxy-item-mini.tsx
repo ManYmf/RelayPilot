@@ -44,19 +44,30 @@ export const ProxyItemMini = (props: Props) => {
       onClick={unresolved ? undefined : () => onClick?.(member)}
       sx={[
         {
+          position: 'relative',
           height: 56,
-          borderRadius: 1.5,
-          pl: 1.5,
+          borderRadius: 2.25,
+          pl: 1.6,
           pr: 1,
           justifyContent: 'space-between',
           alignItems: 'center',
+          border: '1px solid var(--rp-border-subtle)',
+          transition:
+            'border-color 180ms ease, background 180ms ease, box-shadow 180ms ease',
         },
         ({ palette: { mode, primary } }) => {
-          const bgcolor = mode === 'light' ? '#ffffff' : '#24252f'
+          const isDark = mode === 'dark'
           const showDelay = delayValue > 0
-          const selectColor = mode === 'light' ? primary.main : primary.light
+          const selectColor = isDark ? primary.light : primary.main
 
           return {
+            backgroundColor: 'var(--rp-surface-card-solid)',
+            '&:hover': {
+              borderColor: 'var(--rp-border-strong)',
+              backgroundColor: isDark
+                ? alpha(primary.main, 0.1)
+                : alpha(primary.main, 0.045),
+            },
             '&:hover .the-check': { display: !showDelay ? 'block' : 'none' },
             '&:hover .the-delay': { display: showDelay ? 'block' : 'none' },
             '&:hover .the-icon': { display: 'none' },
@@ -68,15 +79,24 @@ export const ProxyItemMini = (props: Props) => {
             },
             '& .the-unpin': { filter: 'grayscale(1)' },
             '&.Mui-selected': {
-              width: `calc(100% + 3px)`,
-              marginLeft: `-3px`,
-              borderLeft: `3px solid ${selectColor}`,
-              bgcolor:
-                mode === 'light'
-                  ? alpha(primary.main, 0.15)
-                  : alpha(primary.main, 0.35),
+              borderColor: alpha(primary.main, isDark ? 0.42 : 0.34),
+              background: `linear-gradient(100deg, ${alpha(primary.main, isDark ? 0.22 : 0.14)} 0%, ${alpha(primary.main, isDark ? 0.07 : 0.03)} 100%), var(--rp-surface-card-solid)`,
+              boxShadow: `0 6px 16px -10px ${alpha(primary.main, isDark ? 0.5 : 0.32)}`,
+              '&::before': {
+                content: '""',
+                position: 'absolute',
+                left: 0,
+                top: 9,
+                bottom: 9,
+                width: 3,
+                borderRadius: '0 999px 999px 0',
+                background: `linear-gradient(180deg, ${selectColor}, ${primary.main})`,
+                boxShadow: `0 0 10px ${alpha(primary.main, 0.7)}`,
+              },
             },
-            backgroundColor: bgcolor,
+            '&.Mui-selected:hover': {
+              background: `linear-gradient(100deg, ${alpha(primary.main, isDark ? 0.28 : 0.18)} 0%, ${alpha(primary.main, isDark ? 0.1 : 0.05)} 100%), var(--rp-surface-card-solid)`,
+            },
           }
         },
       ]}
@@ -226,24 +246,27 @@ export const ProxyItemMini = (props: Props) => {
 }
 
 const Widget = styled(Box)(({ theme: { typography } }) => ({
-  padding: '2px 4px',
-  fontSize: 14,
+  padding: '2px 6px',
+  fontSize: 13,
+  fontWeight: 600,
+  fontVariantNumeric: 'tabular-nums',
   fontFamily: typography.fontFamily,
-  borderRadius: '4px',
+  borderRadius: '999px',
 }))
 
 const TypeBox = styled(Box, {
   shouldForwardProp: (prop) => prop !== 'component',
-})<{ component?: React.ElementType }>(({ theme: { typography } }) => ({
+})<{ component?: React.ElementType }>(({ theme }) => ({
   display: 'inline-block',
-  border: '1px solid #ccc',
-  borderColor: 'text.secondary',
-  color: 'text.secondary',
-  borderRadius: 4,
+  border: `1px solid ${alpha(theme.palette.text.secondary, 0.24)}`,
+  backgroundColor: alpha(theme.palette.text.secondary, 0.06),
+  color: alpha(theme.palette.text.secondary, 0.8),
+  borderRadius: 999,
   fontSize: 10,
-  fontFamily: typography.fontFamily,
+  fontWeight: 600,
+  fontFamily: theme.typography.fontFamily,
   marginRight: '4px',
   marginTop: 'auto',
-  padding: '0 4px',
+  padding: '0 6px',
   lineHeight: 1.5,
 }))

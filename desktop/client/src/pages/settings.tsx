@@ -9,7 +9,6 @@ import SettingSystem from '@/components/setting/setting-system'
 import SettingVergeAdvanced from '@/components/setting/setting-verge-advanced'
 import SettingVergeBasic from '@/components/setting/setting-verge-basic'
 import { showNotice } from '@/services/notice-service'
-import { useThemeMode } from '@/services/states'
 import { openExternalUrl } from '@/utils/open-external-url'
 
 const SettingPage = () => {
@@ -24,11 +23,24 @@ const SettingPage = () => {
   )
 
   const toGithubDoc = useLockFn(() =>
-    openExternalUrl('https://github.com/ManYmf/RelayPilot#readme').catch(onError),
+    openExternalUrl('https://github.com/ManYmf/RelayPilot#readme').catch(
+      onError,
+    ),
   )
 
-  const mode = useThemeMode()
-  const isDark = mode === 'light' ? false : true
+  const sectionCardSx = {
+    borderRadius: 3.5,
+    background: 'var(--rp-surface-card)',
+    backdropFilter: 'blur(14px)',
+    border: '1px solid var(--rp-border-subtle)',
+    boxShadow: 'var(--rp-shadow-card)',
+    overflow: 'hidden',
+    transition: 'border-color 220ms ease, box-shadow 240ms ease',
+    '&:hover': {
+      borderColor: 'var(--rp-border-strong)',
+      boxShadow: 'var(--rp-shadow-card-hover)',
+    },
+  } as const
 
   return (
     <BasePage
@@ -57,42 +69,20 @@ const SettingPage = () => {
         </ButtonGroup>
       }
     >
-      <Grid container spacing={1.5} columns={{ xs: 6, sm: 6, md: 12 }}>
+      <Grid container spacing={1.75} columns={{ xs: 6, sm: 6, md: 12 }}>
         <Grid size={6}>
-          <Box
-            sx={{
-              borderRadius: 2,
-              marginBottom: 1.5,
-              backgroundColor: isDark ? '#282a36' : '#ffffff',
-            }}
-          >
+          <Box sx={{ ...sectionCardSx, mb: 1.75 }}>
             <SettingSystem onError={onError} />
           </Box>
-          <Box
-            sx={{
-              borderRadius: 2,
-              backgroundColor: isDark ? '#282a36' : '#ffffff',
-            }}
-          >
+          <Box sx={sectionCardSx}>
             <SettingClash onError={onError} />
           </Box>
         </Grid>
         <Grid size={6}>
-          <Box
-            sx={{
-              borderRadius: 2,
-              marginBottom: 1.5,
-              backgroundColor: isDark ? '#282a36' : '#ffffff',
-            }}
-          >
+          <Box sx={{ ...sectionCardSx, mb: 1.75 }}>
             <SettingVergeBasic onError={onError} />
           </Box>
-          <Box
-            sx={{
-              borderRadius: 2,
-              backgroundColor: isDark ? '#282a36' : '#ffffff',
-            }}
-          >
+          <Box sx={sectionCardSx}>
             <SettingVergeAdvanced onError={onError} />
           </Box>
         </Grid>

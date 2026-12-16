@@ -1,4 +1,4 @@
-import { Box, useTheme } from '@mui/material'
+import { alpha, Box, useTheme } from '@mui/material'
 import type { Ref } from 'react'
 import {
   memo,
@@ -52,8 +52,8 @@ const TARGET_FPS = 15
 const LINE_WIDTH_UP = 2.5
 const LINE_WIDTH_DOWN = 2.5
 const LINE_WIDTH_GRID = 0.5
-const ALPHA_GRADIENT = 0.15
-const ALPHA_LINE = 0.9
+const ALPHA_GRADIENT = 0.28
+const ALPHA_LINE = 0.96
 const PADDING_TOP = 16
 const PADDING_RIGHT = 16
 const PADDING_BOTTOM = 32
@@ -617,7 +617,8 @@ export const EnhancedCanvasTrafficGraph = memo(
         ctx.save()
         ctx.strokeStyle = colors.grid
         ctx.lineWidth = GRAPH_CONFIG.lineWidth.grid
-        ctx.globalAlpha = 0.7
+        ctx.setLineDash([3, 4])
+        ctx.globalAlpha = 0.45
 
         const horizontalLines = 4
         for (let i = 1; i <= horizontalLines; i++) {
@@ -666,20 +667,19 @@ export const EnhancedCanvasTrafficGraph = memo(
 
         ctx.save()
 
-        if (withGradient && chartStyle === 'bezier') {
+        if (withGradient) {
           const gradient = ctx.createLinearGradient(
             0,
             padding.top,
             0,
             height - padding.bottom,
           )
+          gradient.addColorStop(0, alpha(color, GRAPH_CONFIG.alpha.gradient))
           gradient.addColorStop(
-            0,
-            `${color}${Math.round(GRAPH_CONFIG.alpha.gradient * 255)
-              .toString(16)
-              .padStart(2, '0')}`,
+            0.55,
+            alpha(color, GRAPH_CONFIG.alpha.gradient * 0.34),
           )
-          gradient.addColorStop(1, `${color}00`)
+          gradient.addColorStop(1, alpha(color, 0))
 
           ctx.beginPath()
           ctx.moveTo(getX(0), getY(0))
@@ -712,6 +712,8 @@ export const EnhancedCanvasTrafficGraph = memo(
         ctx.lineCap = 'round'
         ctx.lineJoin = 'round'
         ctx.globalAlpha = GRAPH_CONFIG.alpha.line
+        ctx.shadowColor = alpha(color, 0.46)
+        ctx.shadowBlur = 7
 
         ctx.moveTo(getX(0), getY(0))
 
@@ -1012,8 +1014,8 @@ export const EnhancedCanvasTrafficGraph = memo(
           width: '100%',
           height: '100%',
           position: 'relative',
-          bgcolor: 'action.hover',
-          borderRadius: 1,
+          backgroundColor: 'transparent',
+          borderRadius: 2,
           cursor: 'pointer',
           overflow: 'hidden',
         }}
@@ -1068,11 +1070,14 @@ export const EnhancedCanvasTrafficGraph = memo(
               cursor: 'pointer',
               pointerEvents: 'all',
               px: 1,
-              py: 0.5,
-              borderRadius: 0.5,
-              bgcolor: 'rgba(0,0,0,0.05)',
+              py: 0.35,
+              borderRadius: 999,
+              border: '1px solid var(--rp-border-subtle)',
+              backgroundColor: 'var(--rp-surface-card)',
+              backdropFilter: 'blur(8px)',
               '&:hover': {
-                bgcolor: 'rgba(0,0,0,0.1)',
+                backgroundColor: 'var(--rp-surface-card-hover)',
+                borderColor: 'var(--rp-border-strong)',
               },
             }}
           >
@@ -1152,20 +1157,20 @@ export const EnhancedCanvasTrafficGraph = memo(
                 position: 'absolute',
                 left: tooltipData.x + 8,
                 top: tooltipData.y - 8,
-                bgcolor: theme.palette.background.paper,
-                border: 1,
-                borderColor: 'divider',
-                borderRadius: 0.5,
-                px: 1,
-                py: 0.5,
-                fontSize: '10px',
-                lineHeight: 1.2,
+                background: 'var(--rp-surface-card-hover)',
+                border: '1px solid var(--rp-border-strong)',
+                borderRadius: 1.5,
+                px: 1.15,
+                py: 0.6,
+                fontSize: '10.5px',
+                fontVariantNumeric: 'tabular-nums',
+                lineHeight: 1.3,
                 zIndex: 1000,
                 pointerEvents: 'none',
                 transform:
                   tooltipData.x > 200 ? 'translateX(-100%)' : 'translateX(0)',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-                backdropFilter: 'none',
+                boxShadow: 'var(--rp-shadow-card-hover)',
+                backdropFilter: 'blur(12px)',
                 opacity: 1,
                 whiteSpace: 'nowrap',
               }}

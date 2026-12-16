@@ -3,7 +3,7 @@ import {
   LanguageRounded,
   MultipleStopRounded,
 } from '@mui/icons-material'
-import { Box, Paper, Stack, Typography } from '@mui/material'
+import { alpha, Box, Paper, Stack, Typography, type Theme } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -109,55 +109,76 @@ export const ClashModeCard = () => {
     setOptimisticMode(null)
   })
 
-  const buttonStyles = (mode: ClashMode) => ({
-    cursor: 'pointer',
-    px: 2,
-    py: 1.2,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 1,
-    bgcolor: mode === currentMode ? 'primary.main' : 'background.paper',
-    color: mode === currentMode ? 'primary.contrastText' : 'text.primary',
-    borderRadius: 1.5,
-    transition: 'all 0.2s ease-in-out',
-    position: 'relative',
-    overflow: 'visible',
-    '&:hover': {
-      transform: 'translateY(-1px)',
-      boxShadow: 1,
-    },
-    '&:active': {
-      transform: 'translateY(1px)',
-    },
-    '&::after':
-      mode === currentMode
+  const buttonStyles = (mode: ClashMode) => (theme: Theme) => {
+    const isActive = mode === currentMode
+    const isDark = theme.palette.mode === 'dark'
+    const primary = theme.palette.primary.main
+
+    return {
+      cursor: 'pointer',
+      px: 2,
+      py: 1.15,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 0.85,
+      background: isActive
+        ? isDark
+          ? `linear-gradient(135deg, ${theme.palette.primary.light} 0%, ${primary} 100%)`
+          : `linear-gradient(135deg, ${primary} 0%, ${theme.palette.primary.dark} 100%)`
+        : 'var(--rp-surface-card)',
+      color: isActive ? theme.palette.primary.contrastText : 'text.primary',
+      border: '1px solid',
+      borderColor: isActive ? 'transparent' : 'var(--rp-border-subtle)',
+      boxShadow: isActive
+        ? `0 8px 20px -8px ${alpha(primary, isDark ? 0.65 : 0.52)}, inset 0 1px 0 rgba(255, 255, 255, 0.28)`
+        : 'var(--rp-specular-top)',
+      borderRadius: 2.25,
+      transition:
+        'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 200ms ease, background 200ms ease',
+      position: 'relative',
+      overflow: 'visible',
+      '&:hover': {
+        transform: 'translateY(-1px)',
+        borderColor: isActive ? 'transparent' : alpha(primary, 0.36),
+        boxShadow: isActive
+          ? `0 10px 24px -8px ${alpha(primary, isDark ? 0.72 : 0.6)}`
+          : `0 6px 16px -10px ${alpha(primary, 0.32)}`,
+      },
+      '&:active': {
+        transform: 'translateY(0.5px)',
+      },
+      '&::after': isActive
         ? {
             content: '""',
             position: 'absolute',
-            bottom: -16,
+            bottom: -14,
             left: '50%',
             width: 2,
-            height: 16,
-            bgcolor: 'primary.main',
+            height: 14,
+            borderRadius: 999,
+            background: `linear-gradient(180deg, ${primary} 0%, ${alpha(primary, 0.25)} 100%)`,
             transform: 'translateX(-50%)',
           }
         : {},
-  })
+    }
+  }
 
-  const descriptionStyles = {
-    width: '95%',
+  const descriptionStyles = (theme: Theme) => ({
+    width: '96%',
     textAlign: 'center',
     color: 'text.secondary',
-    p: 0.8,
-    borderRadius: 1,
-    borderColor: 'primary.main',
-    borderWidth: 1,
-    borderStyle: 'solid',
-    backgroundColor: 'background.paper',
+    px: 1.25,
+    py: 0.9,
+    borderRadius: 2,
+    border: `1px solid ${alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.28 : 0.22)}`,
+    backgroundColor: alpha(
+      theme.palette.primary.main,
+      theme.palette.mode === 'dark' ? 0.08 : 0.045,
+    ),
     wordBreak: 'break-word',
     hyphens: 'auto',
-  }
+  })
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', width: '100%' }}>

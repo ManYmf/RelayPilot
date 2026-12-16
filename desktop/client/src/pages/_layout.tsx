@@ -96,12 +96,12 @@ const Layout = () => {
         style={{
           width: '100vw',
           height: '100vh',
-          background: mode === 'light' ? '#fff' : '#181a1b',
+          background: mode === 'light' ? '#eef5f2' : '#0b1615',
           transition: 'background 0.2s',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          color: mode === 'light' ? '#333' : '#fff',
+          color: mode === 'light' ? '#0f2420' : '#f0faf7',
         }}
       ></div>
     )
@@ -149,7 +149,9 @@ const Layout = () => {
           }
         }}
         sx={[
-          ({ palette }) => ({ bgcolor: palette.background.paper }),
+          {
+            background: 'var(--rp-canvas-bg, var(--background-color))',
+          },
           OS === 'linux'
             ? {
                 borderRadius: '8px',

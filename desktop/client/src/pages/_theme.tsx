@@ -1,32 +1,32 @@
 import getSystem from '@/utils/get-system'
 const OS = getSystem()
 
-// default theme setting
+// default theme setting — Porcelain Jade & Glacier Aqua
 export const defaultTheme = {
-  primary_color: '#116957',
-  secondary_color: '#326599',
-  primary_text: '#172e2a',
-  secondary_text: '#556962',
-  info_color: '#116957',
-  error_color: '#FF3B30',
-  warning_color: '#FF9500',
-  success_color: '#06943D',
-  background_color: '#f0f4f2',
-  font_family: `-apple-system, BlinkMacSystemFont,"Microsoft YaHei UI", "Microsoft YaHei", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji"${
+  primary_color: '#0d7c66',
+  secondary_color: '#2b6cb0',
+  primary_text: '#0f2420',
+  secondary_text: '#4d6861',
+  info_color: '#0d7c66',
+  error_color: '#e53935',
+  warning_color: '#e68a00',
+  success_color: '#0ea55b',
+  background_color: '#eef5f2',
+  font_family: `-apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Microsoft YaHei UI", "Microsoft YaHei", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji"${
     OS === 'windows' ? ', twemoji mozilla' : ''
   }`,
 }
 
-// dark mode
+// dark mode — Obsidian Aurora & Luminous Champagne
 export const defaultDarkTheme = {
   ...defaultTheme,
-  primary_color: '#67d6b3',
-  secondary_color: '#e8ae74',
-  primary_text: '#FFFFFF',
-  background_color: '#142422',
-  secondary_text: '#b7c8c3',
-  info_color: '#67d6b3',
-  error_color: '#FF453A',
-  warning_color: '#e8ae74',
-  success_color: '#30D158',
+  primary_color: '#5eead4',
+  secondary_color: '#f0b97a',
+  primary_text: '#f0faf7',
+  background_color: '#0b1615',
+  secondary_text: '#92b4ac',
+  info_color: '#5eead4',
+  error_color: '#ff5a5f',
+  warning_color: '#f5b864',
+  success_color: '#34d399',
 }

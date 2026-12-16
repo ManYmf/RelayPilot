@@ -31,21 +31,24 @@ interface Props {
 }
 
 const Widget = styled(Box)(() => ({
-  padding: '3px 6px',
-  fontSize: 14,
-  borderRadius: '4px',
+  padding: '3px 8px',
+  fontSize: 13,
+  fontWeight: 600,
+  fontVariantNumeric: 'tabular-nums',
+  borderRadius: '999px',
 }))
 
 const TypeBox = styled('span')(({ theme }) => ({
   display: 'inline-block',
-  border: '1px solid #ccc',
-  borderColor: alpha(theme.palette.text.secondary, 0.36),
-  color: alpha(theme.palette.text.secondary, 0.42),
-  borderRadius: 4,
+  border: `1px solid ${alpha(theme.palette.text.secondary, 0.24)}`,
+  backgroundColor: alpha(theme.palette.text.secondary, 0.06),
+  color: alpha(theme.palette.text.secondary, 0.78),
+  borderRadius: 999,
   fontSize: 10,
+  fontWeight: 600,
   marginRight: '4px',
-  padding: '0 2px',
-  lineHeight: 1.25,
+  padding: '0 6px',
+  lineHeight: 1.45,
 }))
 
 export const ProxyItem = (props: Props) => {
@@ -71,28 +74,51 @@ export const ProxyItem = (props: Props) => {
         selected={!unresolved && selected}
         onClick={unresolved ? undefined : () => onClick?.(member)}
         sx={[
-          { borderRadius: 1 },
+          {
+            position: 'relative',
+            borderRadius: 2,
+            border: '1px solid var(--rp-border-subtle)',
+            overflow: 'hidden',
+            transition:
+              'border-color 180ms ease, background 180ms ease, box-shadow 180ms ease',
+          },
           ({ palette: { mode, primary } }) => {
-            const bgcolor = mode === 'light' ? '#ffffff' : '#24252f'
-            const selectColor = mode === 'light' ? primary.main : primary.light
+            const isDark = mode === 'dark'
+            const selectColor = isDark ? primary.light : primary.main
             const showDelay = delayValue > 0
 
             return {
+              backgroundColor: 'var(--rp-surface-card-solid)',
+              marginBottom: '8px',
+              height: '42px',
+              '&:hover': {
+                borderColor: 'var(--rp-border-strong)',
+                backgroundColor: isDark
+                  ? alpha(primary.main, 0.1)
+                  : alpha(primary.main, 0.045),
+              },
               '&:hover .the-check': { display: !showDelay ? 'block' : 'none' },
               '&:hover .the-delay': { display: showDelay ? 'block' : 'none' },
               '&:hover .the-icon': { display: 'none' },
               '&.Mui-selected': {
-                width: `calc(100% + 3px)`,
-                marginLeft: `-3px`,
-                borderLeft: `3px solid ${selectColor}`,
-                bgcolor:
-                  mode === 'light'
-                    ? alpha(primary.main, 0.15)
-                    : alpha(primary.main, 0.35),
+                borderColor: alpha(primary.main, isDark ? 0.42 : 0.34),
+                background: `linear-gradient(95deg, ${alpha(primary.main, isDark ? 0.22 : 0.14)} 0%, ${alpha(primary.main, isDark ? 0.07 : 0.03)} 100%), var(--rp-surface-card-solid)`,
+                boxShadow: `0 6px 16px -10px ${alpha(primary.main, isDark ? 0.5 : 0.32)}`,
+                '&::before': {
+                  content: '""',
+                  position: 'absolute',
+                  left: 0,
+                  top: 7,
+                  bottom: 7,
+                  width: 3,
+                  borderRadius: '0 999px 999px 0',
+                  background: `linear-gradient(180deg, ${selectColor}, ${primary.main})`,
+                  boxShadow: `0 0 10px ${alpha(primary.main, 0.7)}`,
+                },
               },
-              backgroundColor: bgcolor,
-              marginBottom: '8px',
-              height: '40px',
+              '&.Mui-selected:hover': {
+                background: `linear-gradient(95deg, ${alpha(primary.main, isDark ? 0.28 : 0.18)} 0%, ${alpha(primary.main, isDark ? 0.1 : 0.05)} 100%), var(--rp-surface-card-solid)`,
+              },
             }
           },
         ]}

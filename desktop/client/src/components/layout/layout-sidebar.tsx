@@ -123,13 +123,15 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
               <Box
                 component="li"
                 sx={{
-                  mx: 2.75,
-                  mt: 1.1,
-                  mb: 0.3,
+                  mx: 2.5,
+                  mt: 1.25,
+                  mb: 0.4,
                   color: 'text.secondary',
-                  fontSize: 11,
-                  fontWeight: 650,
-                  letterSpacing: '0.055em',
+                  opacity: 0.78,
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  letterSpacing: '0.08em',
+                  textTransform: 'uppercase',
                 }}
               >
                 {t(`center.section.${item.group}`)}
@@ -175,13 +177,19 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
           {!isCollapsed && (
             <Box
               component="span"
-              sx={{
+              sx={(theme) => ({
                 alignSelf: 'center',
-                fontWeight: 700,
+                fontWeight: 800,
                 fontSize: 20,
-                letterSpacing: '-0.045em',
+                letterSpacing: '-0.04em',
                 ml: 1,
-              }}
+                background:
+                  theme.palette.mode === 'dark'
+                    ? `linear-gradient(125deg, #f3fffc 0%, ${theme.palette.primary.main} 62%, ${theme.palette.secondary.main} 100%)`
+                    : `linear-gradient(125deg, #0b2c25 0%, ${theme.palette.primary.main} 64%, ${theme.palette.secondary.main} 100%)`,
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent',
+              })}
             >
               RelayPilot
             </Box>

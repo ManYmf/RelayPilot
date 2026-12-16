@@ -62,32 +62,64 @@ export const LayoutTraffic = () => {
   }
   const valStyle: Pick<TypographyProps, 'component' | 'sx'> = {
     component: 'span',
-    sx: { flex: '1 1 56px', userSelect: 'none', textAlign: 'center' },
+    sx: {
+      flex: '1 1 56px',
+      userSelect: 'none',
+      textAlign: 'right',
+      fontSize: '13px',
+      fontWeight: 700,
+      fontVariantNumeric: 'tabular-nums',
+      pr: 0.5,
+    },
   }
   const unitStyle: Pick<TypographyProps, 'component' | 'color' | 'sx'> = {
     component: 'span',
-    color: 'grey.500',
+    color: 'text.secondary',
     sx: {
-      flex: '0 1 27px',
+      flex: '0 0 34px',
       userSelect: 'none',
-      fontSize: '12px',
+      fontSize: '11px',
+      fontWeight: 500,
       textAlign: 'right',
+      opacity: 0.8,
     },
   }
 
   return (
     <LightweightTrafficErrorBoundary>
-      <Box sx={{ position: 'relative' }}>
+      <Box
+        sx={{
+          position: 'relative',
+          p: 1.25,
+          borderRadius: 2.75,
+          background: 'var(--rp-surface-card)',
+          border: '1px solid var(--rp-border-subtle)',
+          boxShadow: 'var(--rp-shadow-card)',
+          backdropFilter: 'blur(12px)',
+        }}
+      >
         {trafficGraph && pageVisible && (
-          <div
-            style={{ width: '100%', height: 60, marginBottom: 6 }}
+          <Box
+            sx={(theme) => ({
+              width: '100%',
+              height: 58,
+              mb: 1,
+              borderRadius: 1.75,
+              overflow: 'hidden',
+              cursor: 'pointer',
+              background:
+                theme.palette.mode === 'dark'
+                  ? 'rgba(5, 14, 13, 0.45)'
+                  : 'rgba(13, 124, 102, 0.045)',
+              border: '1px solid var(--rp-border-subtle)',
+            })}
             onClick={trafficRef.current?.toggleStyle}
           >
             <TrafficGraph ref={trafficRef} />
-          </div>
+          </Box>
         )}
 
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6 }}>
           <Box
             title={`${t('home.components.traffic.metrics.uploadSpeed')}`}
             {...boxStyle}

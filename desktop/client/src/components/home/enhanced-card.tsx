@@ -39,28 +39,36 @@ export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
       display: 'block',
     }
 
+    const accentMain = theme.palette[iconColor].main
+
     return (
       <Box
         sx={{
           height: '100%',
           display: 'flex',
           flexDirection: 'column',
-          borderRadius: 3,
-          border: '1px solid',
-          borderColor: 'divider',
-          backgroundColor: isDark ? '#20312e' : '#ffffff',
+          borderRadius: 3.5,
+          border: '1px solid var(--rp-border-subtle)',
+          background: 'var(--rp-surface-card)',
+          backdropFilter: 'blur(14px)',
+          boxShadow: 'var(--rp-shadow-card)',
+          transition:
+            'border-color 220ms ease, box-shadow 240ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+          '&:hover': {
+            borderColor: 'var(--rp-border-strong)',
+            boxShadow: 'var(--rp-shadow-card-hover)',
+          },
         }}
         ref={ref}
       >
         <Box
           sx={{
-            px: 2,
-            py: 1,
+            px: 2.25,
+            py: 1.25,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            borderBottom: 1,
-            borderColor: 'divider',
+            borderBottom: '1px solid var(--rp-border-subtle)',
           }}
         >
           <Box
@@ -77,13 +85,17 @@ export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                borderRadius: 1.5,
-                width: 32,
-                height: 32,
+                borderRadius: 2,
+                width: 34,
+                height: 34,
                 mr: 1.5,
                 flexShrink: 0,
-                backgroundColor: alpha(theme.palette[iconColor].main, 0.12),
-                color: theme.palette[iconColor].main,
+                background: isDark
+                  ? `linear-gradient(135deg, ${alpha(accentMain, 0.24)} 0%, ${alpha(accentMain, 0.08)} 100%)`
+                  : `linear-gradient(135deg, ${alpha(accentMain, 0.18)} 0%, ${alpha(accentMain, 0.06)} 100%)`,
+                border: `1px solid ${alpha(accentMain, isDark ? 0.28 : 0.2)}`,
+                boxShadow: `0 6px 14px -6px ${alpha(accentMain, isDark ? 0.52 : 0.35)}`,
+                color: accentMain,
               }}
             >
               {icon}
@@ -94,8 +106,9 @@ export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
                   variant="h6"
                   sx={{
                     ...titleTruncateStyle,
-                    fontWeight: 650,
-                    fontSize: 16,
+                    fontWeight: 700,
+                    fontSize: 15.5,
+                    letterSpacing: '-0.015em',
                   }}
                   title={title}
                 >
@@ -113,7 +126,7 @@ export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
             flex: 1,
             display: 'flex',
             flexDirection: 'column',
-            p: noContentPadding ? 0 : 2,
+            p: noContentPadding ? 0 : 2.25,
             ...(minHeight && { minHeight }),
           }}
         >

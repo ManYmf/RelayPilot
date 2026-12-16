@@ -1,4 +1,4 @@
-import { Box, Paper, Stack, Typography } from '@mui/material'
+import { alpha, Box, Paper, Stack, Typography } from '@mui/material'
 import type { ReactNode } from 'react'
 
 export function Panel({
@@ -18,10 +18,17 @@ export function Panel({
       sx={{
         p: 2.25,
         minWidth: 0,
-        borderRadius: 2.5,
+        borderRadius: 3.5,
         overflowWrap: 'anywhere',
-        bgcolor: (theme) =>
-          theme.palette.mode === 'dark' ? '#20312e' : '#fff',
+        background: 'var(--rp-surface-card)',
+        backdropFilter: 'blur(14px)',
+        borderColor: 'var(--rp-border-subtle)',
+        boxShadow: 'var(--rp-shadow-card)',
+        transition: 'border-color 220ms ease, box-shadow 240ms ease',
+        '&:hover': {
+          borderColor: 'var(--rp-border-strong)',
+          boxShadow: 'var(--rp-shadow-card-hover)',
+        },
       }}
     >
       {(title || action) && (
@@ -37,7 +44,7 @@ export function Panel({
           <Typography
             variant="subtitle1"
             component="h2"
-            sx={{ fontWeight: 700, flex: 1 }}
+            sx={{ fontWeight: 700, letterSpacing: '-0.015em', flex: 1 }}
           >
             {title}
           </Typography>
@@ -57,16 +64,24 @@ export function Panel({
 export function SymbolBox({ children }: { children: ReactNode }) {
   return (
     <Box
-      sx={{
-        display: 'grid',
-        placeItems: 'center',
-        width: 38,
-        height: 38,
-        borderRadius: 2,
-        flexShrink: 0,
-        color: 'primary.main',
-        bgcolor: 'action.selected',
-        '& svg': { fontSize: 22 },
+      sx={(theme) => {
+        const isDark = theme.palette.mode === 'dark'
+        const main = theme.palette.primary.main
+        return {
+          display: 'grid',
+          placeItems: 'center',
+          width: 40,
+          height: 40,
+          borderRadius: 2.25,
+          flexShrink: 0,
+          color: main,
+          background: isDark
+            ? `linear-gradient(135deg, ${alpha(main, 0.24)} 0%, ${alpha(main, 0.08)} 100%)`
+            : `linear-gradient(135deg, ${alpha(main, 0.18)} 0%, ${alpha(main, 0.06)} 100%)`,
+          border: `1px solid ${alpha(main, isDark ? 0.28 : 0.2)}`,
+          boxShadow: `0 6px 14px -6px ${alpha(main, isDark ? 0.5 : 0.34)}`,
+          '& svg': { fontSize: 22 },
+        }
       }}
     >
       {children}

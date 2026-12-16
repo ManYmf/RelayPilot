@@ -1,12 +1,12 @@
 # RelayPilot
 
-**[下载 RelayPilot 3.0.1 正式版 · Windows x64](https://github.com/ManYmf/RelayPilot/releases/download/v3.0.1/RelayPilot_3.0.1_x64-setup.exe)** · [发行说明与 SHA-256](https://github.com/ManYmf/RelayPilot/releases/tag/v3.0.1) · [使用说明](./desktop/使用说明.md)
+**[下载 RelayPilot 3.1.0 正式版 · Windows x64](https://github.com/ManYmf/RelayPilot/releases/download/v3.1.0/RelayPilot_3.1.0_x64-setup.exe)** · [发行说明与 SHA-256](https://github.com/ManYmf/RelayPilot/releases/tag/v3.1.0) · [使用说明](./desktop/使用说明.md)
 
 RelayPilot 在「控制中心」集中管理系统代理、TUN、南大 VPN、虚拟内网和远程工作区，支持 Clash/Mihomo 订阅、WireGuard 配置、可视化分流、智能选线和网站用量统计。
 
-**3.0.1 已合入 2.6.0 的 TUN 应用绕行。** 打开「设置 → 系统设置」，点「虚拟网卡模式」旁的齿轮，在「直连放行应用」选择正在运行的应用、程序文件或目录。开启 TUN 并使用规则模式时，先匹配虚拟内网保护与自定义分流，再匹配应用绕行和订阅原规则。
+**3.1.0 全面升级桌面端视觉体验。** 换装「极光翡翠琉璃」白瓷浅色 / 黑曜深色双主题，重塑「控制中心」极光驾驶舱、磨砂玻璃卡片、实时流量渐变波形图与发光胶囊开关，并统一代理、订阅、设置与解锁页面的暗色材质。同时完整保留 3.0.1 的 TUN 应用绕行功能（打开「设置 → 系统设置」，点「虚拟网卡模式」旁的齿轮即可配置「直连放行应用」）。
 
-本版为手动安装的 Windows x64 正式版，无 Windows 发布者签名，不通过应用内自动更新推送。请从上方链接下载并核对 [SHA-256](https://github.com/ManYmf/RelayPilot/releases/download/v3.0.1/SHA256SUMS.txt)。从 2.6.0 或 3.0.0 升级前，请从托盘退出客户端并备份 `%APPDATA%\app.relaypilot.preview`，运行安装程序时保留用户数据。
+已启用签名自动更新通道的客户端会在下次启动检查时自动识别并更新到 3.1.0（需发行方使用对应更新签名密钥发布签名清单）；也可直接从上方链接手动下载并核对 [SHA-256](https://github.com/ManYmf/RelayPilot/releases/download/v3.1.0/SHA256SUMS.txt)。手动升级前请从托盘退出客户端并备份 `%APPDATA%\app.relaypilot.preview`，运行安装程序时保留用户数据。
 
 ## 双机 SSH
 

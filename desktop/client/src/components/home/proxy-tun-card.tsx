@@ -36,56 +36,81 @@ interface TabButtonProps {
 const TabButton: FC<TabButtonProps> = memo(
   ({ isActive, onClick, icon: Icon, label, hasIndicator = false }) => (
     <Paper
-      elevation={isActive ? 2 : 0}
+      elevation={0}
       onClick={onClick}
-      sx={{
-        cursor: 'pointer',
-        px: 2,
-        py: 1,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 1,
-        bgcolor: isActive ? 'primary.main' : 'background.paper',
-        color: isActive ? 'primary.contrastText' : 'text.primary',
-        borderRadius: 1.5,
-        flex: 1,
-        maxWidth: 160,
-        transition: 'all 0.2s ease-in-out',
-        position: 'relative',
-        '&:hover': {
-          transform: 'translateY(-1px)',
-          boxShadow: 1,
-        },
-        '&:after': isActive
-          ? {
-              content: '""',
-              position: 'absolute',
-              bottom: -9,
-              left: '50%',
-              width: 2,
-              height: 9,
-              bgcolor: 'primary.main',
-              transform: 'translateX(-50%)',
-            }
-          : {},
+      sx={(theme) => {
+        const isDark = theme.palette.mode === 'dark'
+        const primary = theme.palette.primary.main
+        return {
+          cursor: 'pointer',
+          px: 2,
+          py: 1,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 1,
+          background: isActive
+            ? isDark
+              ? `linear-gradient(135deg, ${theme.palette.primary.light} 0%, ${primary} 100%)`
+              : `linear-gradient(135deg, ${primary} 0%, ${theme.palette.primary.dark} 100%)`
+            : 'var(--rp-surface-card)',
+          color: isActive ? theme.palette.primary.contrastText : 'text.primary',
+          border: '1px solid',
+          borderColor: isActive ? 'transparent' : 'var(--rp-border-subtle)',
+          boxShadow: isActive
+            ? `0 8px 20px -8px ${alpha(primary, isDark ? 0.65 : 0.52)}, inset 0 1px 0 rgba(255, 255, 255, 0.28)`
+            : 'var(--rp-specular-top)',
+          borderRadius: 2.25,
+          flex: 1,
+          maxWidth: 170,
+          transition:
+            'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 200ms ease',
+          position: 'relative',
+          '&:hover': {
+            transform: 'translateY(-1px)',
+            borderColor: isActive ? 'transparent' : alpha(primary, 0.36),
+            boxShadow: isActive
+              ? `0 10px 24px -8px ${alpha(primary, isDark ? 0.72 : 0.6)}`
+              : `0 6px 16px -10px ${alpha(primary, 0.32)}`,
+          },
+          '&:after': isActive
+            ? {
+                content: '""',
+                position: 'absolute',
+                bottom: -9,
+                left: '50%',
+                width: 2,
+                height: 9,
+                borderRadius: 999,
+                background: `linear-gradient(180deg, ${primary} 0%, ${alpha(primary, 0.25)} 100%)`,
+                transform: 'translateX(-50%)',
+              }
+            : {},
+        }
       }}
     >
       <Icon fontSize="small" />
-      <Typography variant="body2" sx={{ fontWeight: isActive ? 600 : 400 }}>
+      <Typography variant="body2" sx={{ fontWeight: isActive ? 700 : 500 }}>
         {label}
       </Typography>
       {hasIndicator && (
         <Box
-          sx={{
+          sx={(theme) => ({
             width: 8,
             height: 8,
             borderRadius: '50%',
-            bgcolor: isActive ? '#fff' : 'success.main',
+            bgcolor: isActive
+              ? theme.palette.mode === 'dark'
+                ? '#05221d'
+                : '#ffffff'
+              : 'success.main',
+            boxShadow: isActive
+              ? 'none'
+              : `0 0 8px ${alpha(theme.palette.success.main, 0.75)}`,
             position: 'absolute',
             top: 8,
             right: 8,
-          }}
+          })}
         />
       )}
     </Paper>
@@ -104,23 +129,25 @@ const TabDescription: FC<TabDescriptionProps> = memo(
       <Typography
         variant="caption"
         component="div"
-        sx={{
-          width: '95%',
+        sx={(theme) => ({
+          width: '96%',
           textAlign: 'center',
           color: 'text.secondary',
-          p: 0.8,
-          borderRadius: 1,
-          borderColor: 'primary.main',
-          borderWidth: 1,
-          borderStyle: 'solid',
-          backgroundColor: 'background.paper',
+          px: 1.25,
+          py: 0.85,
+          borderRadius: 2,
+          border: `1px solid ${alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.28 : 0.22)}`,
+          backgroundColor: alpha(
+            theme.palette.primary.main,
+            theme.palette.mode === 'dark' ? 0.08 : 0.045,
+          ),
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           gap: 0.5,
           wordBreak: 'break-word',
           hyphens: 'auto',
-        }}
+        })}
       >
         {description}
         <Tooltip title={tooltipTitle}>

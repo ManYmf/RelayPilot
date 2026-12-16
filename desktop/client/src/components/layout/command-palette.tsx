@@ -1,5 +1,6 @@
 import { LayersOutlined, SearchRounded } from '@mui/icons-material'
 import {
+  alpha,
   Box,
   ButtonBase,
   Dialog,
@@ -133,7 +134,21 @@ function Commands({ close }: { close: () => void }) {
             aria-selected={i === position}
             selected={i === position}
             onClick={() => choose(item)}
-            sx={{ borderRadius: 1.75, py: 0.6, gap: 1 }}
+            sx={(theme) => ({
+              borderRadius: 2,
+              py: 0.75,
+              px: 1.25,
+              gap: 1,
+              border: '1px solid transparent',
+              transition: 'background 150ms ease, border-color 150ms ease',
+              '&.Mui-selected': {
+                background:
+                  theme.palette.mode === 'dark'
+                    ? `linear-gradient(95deg, ${alpha(theme.palette.primary.main, 0.22)} 0%, ${alpha(theme.palette.primary.main, 0.08)} 100%)`
+                    : `linear-gradient(95deg, ${alpha(theme.palette.primary.main, 0.14)} 0%, ${alpha(theme.palette.primary.main, 0.05)} 100%)`,
+                borderColor: alpha(theme.palette.primary.main, 0.28),
+              },
+            })}
           >
             <ListItemIcon
               sx={{
@@ -200,21 +215,29 @@ export function CommandPalette({ collapsed }: { collapsed: boolean }) {
   return (
     <>
       <ButtonBase
-        sx={{
+        sx={(theme) => ({
           mx: collapsed ? 1.75 : 1.5,
-          mb: 0.5,
-          px: 1.1,
+          mb: 0.75,
+          px: 1.25,
           py: 0.85,
           gap: 0.9,
-          border: '1px solid',
-          borderColor: 'divider',
-          borderRadius: 2,
-          backgroundColor: 'action.hover',
+          border: '1px solid var(--rp-border-subtle)',
+          borderRadius: 2.5,
+          backgroundColor: 'var(--rp-surface-card)',
+          boxShadow: 'var(--rp-specular-top)',
           color: 'text.secondary',
           fontSize: 12,
+          fontWeight: 500,
           flexShrink: 0,
-          '&:hover': { bgcolor: 'action.selected' },
-        }}
+          transition:
+            'border-color 200ms ease, background-color 200ms ease, box-shadow 200ms ease, transform 180ms ease',
+          '&:hover': {
+            backgroundColor: 'var(--rp-surface-card-hover)',
+            borderColor: alpha(theme.palette.primary.main, 0.36),
+            boxShadow: `0 6px 16px -10px ${alpha(theme.palette.primary.main, 0.4)}`,
+            color: 'text.primary',
+          },
+        })}
         title={t('center.find') + ' (Ctrl+K)'}
         aria-label={t('center.find')}
         aria-keyshortcuts="Control+k"
@@ -226,7 +249,21 @@ export function CommandPalette({ collapsed }: { collapsed: boolean }) {
             {t('center.find')}
             <Box
               component="kbd"
-              sx={{ ml: 'auto', fontFamily: 'inherit', fontSize: 11 }}
+              sx={(theme) => ({
+                ml: 'auto',
+                px: 0.75,
+                py: 0.15,
+                borderRadius: 1,
+                border: '1px solid var(--rp-border-subtle)',
+                backgroundColor:
+                  theme.palette.mode === 'dark'
+                    ? 'rgba(255, 255, 255, 0.06)'
+                    : 'rgba(13, 100, 82, 0.06)',
+                fontFamily: 'inherit',
+                fontSize: 10.5,
+                fontWeight: 600,
+                letterSpacing: '0.02em',
+              })}
             >
               Ctrl K
             </Box>

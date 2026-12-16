@@ -1,4 +1,4 @@
-import { useTheme } from '@mui/material'
+import { alpha, useTheme } from '@mui/material'
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import { Traffic } from 'tauri-plugin-mihomo-api'
 
@@ -155,9 +155,11 @@ export function TrafficGraph({ ref }: { ref?: Ref<TrafficRef> }) {
       context.clearRect(0, 0, width, height)
 
       // Reference lines
+      context.save()
       context.beginPath()
-      context.globalAlpha = refLineAlpha
-      context.lineWidth = refLineWidth
+      context.globalAlpha = refLineAlpha * 0.65
+      context.lineWidth = refLineWidth * 0.6
+      context.setLineDash([4, 4])
       context.strokeStyle = refLineColor
       context.moveTo(0, l1)
       context.lineTo(width, l1)
@@ -165,30 +167,62 @@ export function TrafficGraph({ ref }: { ref?: Ref<TrafficRef> }) {
       context.lineTo(width, l2)
       context.stroke()
       context.closePath()
+      context.restore()
 
-      context.beginPath()
-      context.globalAlpha = upLineAlpha
-      context.lineWidth = upLineWidth
-      context.strokeStyle = upLineColor
-      if (lineStyle) {
-        drawBezier(list, 'up')
-      } else {
-        drawLine(list, 'up')
-      }
-      context.stroke()
-      context.closePath()
+      const drawSeries = (
+        valueKey: TrafficValueKey,
+        color: string,
+        lineWidth: number,
+        lineAlpha: number,
+        fillAlpha: number,
+      ) => {
+        const areaGradient = context.createLinearGradient(0, 0, 0, height)
+        areaGradient.addColorStop(0, alpha(color, fillAlpha))
+        areaGradient.addColorStop(1, alpha(color, 0))
 
-      context.beginPath()
-      context.globalAlpha = downLineAlpha
-      context.lineWidth = downLineWidth
-      context.strokeStyle = downLineColor
-      if (lineStyle) {
-        drawBezier(list, 'down')
-      } else {
-        drawLine(list, 'down')
+        context.save()
+        context.beginPath()
+        if (lineStyle) {
+          drawBezier(list, valueKey)
+        } else {
+          drawLine(list, valueKey)
+        }
+        const endX = (dx * (list.length - 1) + (lineStyle ? 3 : 0)) | 0
+        const startX = (dx * -1 + (lineStyle ? 3 : 0)) | 0
+        context.lineTo(endX, height)
+        context.lineTo(startX, height)
+        context.closePath()
+        context.fillStyle = areaGradient
+        context.fill()
+        context.restore()
+
+        context.save()
+        context.beginPath()
+        context.globalAlpha = lineAlpha
+        context.lineWidth = lineWidth
+        context.lineCap = 'round'
+        context.lineJoin = 'round'
+        context.strokeStyle = color
+        context.shadowColor = alpha(color, 0.45)
+        context.shadowBlur = 6
+        if (lineStyle) {
+          drawBezier(list, valueKey)
+        } else {
+          drawLine(list, valueKey)
+        }
+        context.stroke()
+        context.closePath()
+        context.restore()
       }
-      context.stroke()
-      context.closePath()
+
+      drawSeries('up', upLineColor, upLineWidth * 0.8, upLineAlpha + 0.15, 0.22)
+      drawSeries(
+        'down',
+        downLineColor,
+        downLineWidth * 0.85,
+        downLineAlpha,
+        0.28,
+      )
     }
 
     const requestDraw = (animate = false) => {

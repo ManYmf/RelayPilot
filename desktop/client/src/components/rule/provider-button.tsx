@@ -28,14 +28,15 @@ import { showNotice } from '@/services/notice-service'
 
 const TypeBox = styled(Box)<{ component?: React.ElementType }>(({ theme }) => ({
   display: 'inline-block',
-  border: '1px solid #ccc',
-  borderColor: alpha(theme.palette.secondary.main, 0.5),
-  color: alpha(theme.palette.secondary.main, 0.8),
-  borderRadius: 4,
+  border: `1px solid ${alpha(theme.palette.secondary.main, 0.36)}`,
+  backgroundColor: alpha(theme.palette.secondary.main, 0.1),
+  color: theme.palette.secondary.main,
+  borderRadius: 999,
   fontSize: 10,
+  fontWeight: 600,
   marginRight: '4px',
-  padding: '0 2px',
-  lineHeight: 1.25,
+  padding: '0 6px',
+  lineHeight: 1.45,
 }))
 
 export const ProviderButton = () => {
@@ -118,8 +119,10 @@ export const ProviderButton = () => {
       })
 
       const count = Object.keys(failures).length
-      if (count) showNotice.warning(`${count} 个提供者刷新失败，请查看各项状态。`)
-      else showNotice.success('rules.feedback.notifications.provider.allUpdated')
+      if (count)
+        showNotice.warning(`${count} 个提供者刷新失败，请查看各项状态。`)
+      else
+        showNotice.success('rules.feedback.notifications.provider.allUpdated')
     } catch {
       showNotice.error('读取提供者状态失败，请重试。')
     } finally {
@@ -183,22 +186,22 @@ export const ProviderButton = () => {
                       {
                         p: 0,
                         mb: '8px',
-                        borderRadius: 2,
+                        borderRadius: 2.5,
+                        border: '1px solid var(--rp-border-subtle)',
                         overflow: 'hidden',
                         transition: 'all 0.2s',
                       },
                       ({ palette: { mode, primary } }) => {
-                        const bgcolor = mode === 'light' ? '#ffffff' : '#24252f'
                         const hoverColor =
                           mode === 'light'
-                            ? alpha(primary.main, 0.1)
-                            : alpha(primary.main, 0.2)
+                            ? alpha(primary.main, 0.08)
+                            : alpha(primary.main, 0.16)
 
                         return {
-                          backgroundColor: bgcolor,
+                          backgroundColor: 'var(--rp-surface-card-solid)',
                           '&:hover': {
                             backgroundColor: hoverColor,
-                            borderColor: alpha(primary.main, 0.3),
+                            borderColor: 'var(--rp-border-strong)',
                           },
                         }
                       },
@@ -226,8 +229,15 @@ export const ProviderButton = () => {
                               {provider.ruleCount}
                             </TypeBox>
                             {(provider.ruleCount === 0 || failed[key]) && (
-                              <Typography component="span" variant="body2" color="warning.main" sx={{ ml: 1 }}>
-                                {provider.ruleCount === 0 ? '当前没有已加载的规则' : '刷新失败，使用已加载的规则'}
+                              <Typography
+                                component="span"
+                                variant="body2"
+                                color="warning.main"
+                                sx={{ ml: 1 }}
+                              >
+                                {provider.ruleCount === 0
+                                  ? '当前没有已加载的规则'
+                                  : '刷新失败，使用已加载的规则'}
                               </Typography>
                             )}
                           </Typography>

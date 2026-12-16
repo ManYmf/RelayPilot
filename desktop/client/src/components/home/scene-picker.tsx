@@ -39,11 +39,26 @@ export function ScenePicker() {
         disabled={applying}
         onClick={(e) => setAnchor(e.currentTarget)}
         sx={{
-          color: '#caf5e0',
-          fontSize: 13,
+          color: '#d8fbec',
+          fontSize: 12.5,
+          fontWeight: 600,
           textTransform: 'none',
           minWidth: 0,
           maxWidth: '100%',
+          px: 1.5,
+          py: 0.45,
+          borderRadius: 999,
+          backgroundColor: 'rgba(202, 245, 224, 0.11)',
+          border: '1px solid rgba(202, 245, 224, 0.25)',
+          backdropFilter: 'blur(10px)',
+          boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.14)',
+          transition:
+            'background-color 180ms ease, border-color 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
+          '&:hover': {
+            backgroundColor: 'rgba(202, 245, 224, 0.19)',
+            borderColor: 'rgba(202, 245, 224, 0.45)',
+            transform: 'translateY(-1px)',
+          },
           '& span:nth-of-type(2)': {
             overflow: 'hidden',
             textOverflow: 'ellipsis',
