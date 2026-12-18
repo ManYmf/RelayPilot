@@ -25,12 +25,15 @@ export type RemoteTool = 'ssh' | 'code' | 'sftp'
 
 export const meshStatusKey = 'relaypilot-mesh-status'
 export const getMeshSnapshot = meshSnapshot
-export const getMeshSetup = () => meshSetup('status', null, null)
+export const getMeshSetup = () => meshSetup('status', null, null, null, null)
 
 export type SetupAction =
   | 'pair'
   | 'pairStandalone'
   | 'start'
+  | 'connectSsh'
+  | 'enableRecovery'
+  | 'disableRecovery'
   | 'undo'
   | 'confirm'
   | 'cancel'
@@ -38,8 +41,10 @@ export const runMeshSetup = (
   action: SetupAction,
   peerId: string | null = null,
   userOrCode: string | null = null,
+  recovery: boolean | null = null,
+  identity: string | null = null,
 ) =>
-  mutate(() => meshSetup(action, peerId, userOrCode), {
+  mutate(() => meshSetup(action, peerId, userOrCode, recovery, identity), {
     id: 'relaypilot-mesh-setup',
     onFulfilled: expireDiagnosis,
   })

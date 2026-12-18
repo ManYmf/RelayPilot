@@ -1,8 +1,10 @@
+import { TerminalRounded } from '@mui/icons-material'
 import {
   Alert,
   Box,
   Button,
   Checkbox,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -20,50 +22,155 @@ import { useTranslation } from 'react-i18next'
 import { TaskCenterButton } from '@/components/shared/task-center-button'
 import type { MeshSetupStatus, MeshSnapshot } from '@/services/bindings'
 
-import type { SetupRequest, useMeshSetup } from './use-mesh-setup'
+import type { useMeshSetup } from './use-mesh-setup'
 
 type SetupProps = {
   snapshot: MeshSnapshot
   stale: boolean
-  request: (request: SetupRequest) => void
+  setup: ReturnType<typeof useMeshSetup>
 }
 
-export function ManagedSsh({ snapshot, stale, request }: SetupProps) {
+export function ManagedSsh({ snapshot, stale, setup }: SetupProps) {
   const { t } = useTranslation()
   if (!snapshot.managed) return null
-  const stopped = snapshot.sshServer === 'stopped'
+  const { peerId, pairedSsh, recovery, identity, state, sshServer } = snapshot
+  const verified = !stale && state === 'running' && snapshot.route === 'ok'
+  const peer = verified
+    ? snapshot.peers.find((item) => item.id === peerId)
+    : undefined
+  const configured = recovery === 'running' || recovery === 'stopped'
+  const inactive = setup.busy || setup.inProgress || !setup.initialized
+  const canConnect =
+    !stale &&
+    !inactive &&
+    !!identity &&
+    !snapshot.exitNode &&
+    !snapshot.needsIsolation &&
+    (state === 'running' || state === 'stopped' || state === 'starting')
+  const receive =
+    recovery === 'unknown' || stale
+      ? 'unknown'
+      : !configured
+        ? sshServer === 'running'
+          ? 'manual'
+          : 'off'
+        : recovery === 'stopped' ||
+            (state === 'running' && !snapshot.unattended)
+          ? 'attention'
+          : !verified || sshServer !== 'running'
+            ? 'waiting'
+            : 'ready'
   return (
     <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+      {pairedSsh && peerId && (
+        <Stack
+          direction="row"
+          sx={{
+            gap: 1.5,
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            pb: 1.75,
+            mb: 1.75,
+            borderBottom: 1,
+            borderColor: 'divider',
+          }}
+        >
+          <Box sx={{ flex: '1 1 210px', minWidth: 0 }}>
+            <Stack
+              direction="row"
+              sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}
+            >
+              <Typography variant="subtitle1" sx={{ fontWeight: 650 }}>
+                {peer?.name ?? t('connections.mesh.trusted')}
+              </Typography>
+              <Chip
+                size="small"
+                variant="outlined"
+                color={peer?.online ? 'primary' : 'default'}
+                label={t(
+                  !peer
+                    ? 'connections.mesh.unknown'
+                    : peer.online
+                      ? 'connections.mesh.online'
+                      : 'connections.mesh.disconnected',
+                )}
+              />
+            </Stack>
+            <Typography variant="body2" color="text.secondary">
+              {t(
+                peer && !peer.online && state === 'running'
+                  ? 'connections.mesh.pairing.peerOffline'
+                  : 'connections.mesh.pairing.connectHint',
+              )}
+            </Typography>
+          </Box>
+          <Button
+            variant="contained"
+            startIcon={<TerminalRounded />}
+            disabled={!canConnect}
+            onClick={() =>
+              void setup.run('connectSsh', peerId, null, null, identity)
+            }
+          >
+            {t('connections.mesh.pairing.connectSsh')}
+          </Button>
+        </Stack>
+      )}
       <Stack
         direction="row"
         sx={{ gap: 1, flexWrap: 'wrap', alignItems: 'center' }}
       >
-        <Box sx={{ flex: '1 1 210px' }}>
+        <Box sx={{ flex: '1 1 205px' }}>
           <Typography variant="subtitle2" sx={{ fontWeight: 650 }}>
             {t('connections.mesh.pairing.managed')}
           </Typography>
-          <Typography variant="body2" color="text.secondary">
+          <Typography
+            variant="body2"
+            color={receive === 'attention' ? 'warning.main' : 'text.secondary'}
+          >
             {t(
-              stopped
-                ? 'connections.mesh.pairing.stopped'
-                : 'connections.mesh.pairing.managedHint',
+              pairedSsh
+                ? `connections.mesh.pairing.receive.${receive}`
+                : 'connections.mesh.pairing.incomplete',
             )}
           </Typography>
         </Box>
-        {stopped && (
+        {pairedSsh && peerId && !configured && (
           <Button
-            variant="contained"
+            variant="outlined"
             size="small"
-            disabled={stale || snapshot.state !== 'running'}
-            onClick={() => request({ action: 'start' })}
+            disabled={!canConnect || recovery === 'unknown'}
+            onClick={() =>
+              setup.setRequest({ action: 'enableRecovery', peerId, identity })
+            }
           >
-            {t('connections.mesh.pairing.start')}
+            {t('connections.mesh.pairing.enableRecovery')}
           </Button>
         )}
+        {configured && (
+          <Button
+            size="small"
+            disabled={inactive}
+            onClick={() => setup.setRequest({ action: 'disableRecovery' })}
+          >
+            {t('connections.mesh.pairing.disableRecovery')}
+          </Button>
+        )}
+        {sshServer === 'stopped' &&
+          (!configured || receive === 'attention') && (
+            <Button
+              size="small"
+              disabled={inactive || stale || state !== 'running'}
+              onClick={() => setup.setRequest({ action: 'start' })}
+            >
+              {t('connections.mesh.pairing.start')}
+            </Button>
+          )}
         <Button
           color="error"
           size="small"
-          onClick={() => request({ action: 'undo' })}
+          disabled={inactive}
+          onClick={() => setup.setRequest({ action: 'undo' })}
         >
           {t('connections.mesh.pairing.undo')}
         </Button>
@@ -150,10 +257,20 @@ export function MeshSetupDialog({
   const { request, status, busy, run, close, pollError } = setup
   const [user, setUser] = useState(snapshot.localUser.toLowerCase())
   const [standalone, setStandalone] = useState(false)
+  const [recover, setRecover] = useState(true)
   const serverMissing = snapshot.sshServer === 'missing'
-  const label = request?.action ?? (status?.peerId ? 'pair' : 'managed')
-  const peerId = request?.action === 'pair' ? request.peer.id : status?.peerId
-  const current = snapshot.peers.find((peer) => peer.id === peerId)
+  const label = status?.operation ?? request?.action ?? 'managed'
+  const connecting = label === 'connectSsh'
+  const peerId =
+    request?.action === 'pair'
+      ? request.peer.id
+      : request?.action === 'enableRecovery'
+        ? request.peerId
+        : status?.peerId
+  const current =
+    !snapshot.pairedSsh || (!stale && snapshot.route === 'ok')
+      ? snapshot.peers.find((peer) => peer.id === peerId)
+      : undefined
   const peer = current ?? (request?.action === 'pair' ? request.peer : null)
   const validUser = /^[a-z0-9_][a-z0-9._-]{0,19}$/.test(user)
   const canPair =
@@ -173,7 +290,10 @@ export function MeshSetupDialog({
     serverMissing &&
     /OpenSSH\.Server/i.test(status?.error ?? '')
   const canCancel =
-    stage === 'waiting' || stage === 'verify' || stage === 'confirming'
+    stage === 'waiting' ||
+    stage === 'verify' ||
+    stage === 'confirming' ||
+    stage === 'connecting'
   const canConfirm =
     !!status?.peerId &&
     status.peerId === peerId &&
@@ -224,6 +344,24 @@ export function MeshSetupDialog({
               <Typography variant="body2">
                 {t('connections.mesh.pairing.permissions')}
               </Typography>
+              <Box>
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={recover}
+                      disabled={busy}
+                      size="small"
+                      onChange={(event) => setRecover(event.target.checked)}
+                    />
+                  }
+                  label={t('connections.mesh.pairing.enableRecovery')}
+                />
+                {recover && (
+                  <Typography variant="body2" color="text.secondary">
+                    {t('connections.mesh.pairing.enableHint')}
+                  </Typography>
+                )}
+              </Box>
               {(serverMissing || standalone) && (
                 <Box>
                   <FormControlLabel
@@ -267,19 +405,31 @@ export function MeshSetupDialog({
               {t(
                 label === 'undo'
                   ? 'connections.mesh.pairing.undoHint'
-                  : 'connections.mesh.pairing.startHint',
+                  : label === 'enableRecovery'
+                    ? 'connections.mesh.pairing.enableHint'
+                    : label === 'disableRecovery'
+                      ? 'connections.mesh.pairing.disableHint'
+                      : 'connections.mesh.pairing.startHint',
               )}
             </Alert>
           )}
           {busy && <LinearProgress />}
-          {(stage === 'preparing' || stage === 'applying') && status && (
-            <SetupProgress status={status} />
+          {(stage === 'preparing' ||
+            stage === 'applying' ||
+            stage === 'connecting') &&
+            status && <SetupProgress status={status} />}
+          {stage === 'connecting' && (
+            <Typography variant="body2" color="text.secondary">
+              {t('connections.mesh.pairing.waitHint')}
+            </Typography>
           )}
           {(stage === 'cancelling' ||
             stage === 'waiting' ||
             stage === 'confirming') && (
             <Typography variant="body2">
-              {t(`connections.mesh.pairing.${stage}`)}
+              {stage === 'cancelling' && connecting
+                ? t('connections.mesh.pairing.cancellingLogin')
+                : t(`connections.mesh.pairing.${stage}`)}
             </Typography>
           )}
           {(stage === 'verify' || stage === 'confirming') && status && (
@@ -323,6 +473,9 @@ export function MeshSetupDialog({
             <Alert severity="success">
               {t(`connections.mesh.pairing.done.${label}`)}
             </Alert>
+          )}
+          {status?.warning && (
+            <Alert severity="warning">{status.warning}</Alert>
           )}
           {stage === 'error' && (
             <Alert severity="error" sx={{ userSelect: 'text' }}>
@@ -373,6 +526,11 @@ export function MeshSetupDialog({
               busy ||
               (request.action === 'pair' &&
                 (!canPair || !validUser || (standalone && !serverMissing))) ||
+              (request.action === 'enableRecovery' &&
+                (stale ||
+                  request.identity !== snapshot.identity ||
+                  request.peerId !== snapshot.peerId ||
+                  !snapshot.pairedSsh)) ||
               (request.action === 'start' &&
                 (stale || snapshot.state !== 'running'))
             }
@@ -382,8 +540,17 @@ export function MeshSetupDialog({
                     standalone ? 'pairStandalone' : 'pair',
                     request.peer.id,
                     user,
+                    recover,
                   )
-                : void run(request.action)
+                : request.action === 'enableRecovery'
+                  ? void run(
+                      'enableRecovery',
+                      request.peerId,
+                      null,
+                      null,
+                      request.identity,
+                    )
+                  : void run(request.action)
             }
           >
             {t(
@@ -399,7 +566,11 @@ export function MeshSetupDialog({
             color="error"
             onClick={() => void run('cancel')}
           >
-            {t('connections.mesh.pairing.cancel')}
+            {t(
+              connecting
+                ? 'connections.mesh.pairing.cancelLogin'
+                : 'connections.mesh.pairing.cancel',
+            )}
           </Button>
         )}
         {stage === 'verify' && status && (

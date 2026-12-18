@@ -74,8 +74,20 @@ export const commands = {
   meshLaunch: (kind: string, peerId: string) =>
     __TAURI_INVOKE<null>('mesh_launch', { kind, peerId }),
   meshPing: (peerId: string) => __TAURI_INVOKE<string>('mesh_ping', { peerId }),
-  meshSetup: (action: string, peerId: string | null, user: string | null) =>
-    __TAURI_INVOKE<MeshSetupStatus>('mesh_setup', { action, peerId, user }),
+  meshSetup: (
+    action: string,
+    peerId: string | null,
+    user: string | null,
+    recovery: boolean | null,
+    identity: string | null,
+  ) =>
+    __TAURI_INVOKE<MeshSetupStatus>('mesh_setup', {
+      action,
+      peerId,
+      user,
+      recovery,
+      identity,
+    }),
   getRelaySiteUsage: (period: string, offset: number) =>
     __TAURI_INVOKE<SiteUsagePage>('get_relay_site_usage', { period, offset }),
   getRelayMonitorStatus: () =>
@@ -804,6 +816,15 @@ export type MeshLink =
   | 'busy'
   | 'unavailable'
 
+export type MeshOperation =
+  | 'managed'
+  | 'pair'
+  | 'start'
+  | 'undo'
+  | 'connectSsh'
+  | 'enableRecovery'
+  | 'disableRecovery'
+
 export type MeshSetupPhase =
   | 'preflight'
   | 'elevation'
@@ -814,9 +835,15 @@ export type MeshSetupPhase =
   | 'keys'
   | 'routes'
   | 'verification'
+  | 'network'
+  | 'waitingPeer'
+  | 'waitingSsh'
+  | 'opening'
+  | 'recovery'
   | 'rollback'
 
 export type MeshSetupStatus = {
+  operation: MeshOperation
   stage: string
   phase: MeshSetupPhase | null
   percent: number | null
@@ -825,6 +852,7 @@ export type MeshSetupStatus = {
   code: string | null
   remoteUser: string | null
   error: string | null
+  warning: string | null
 }
 
 export type MeshSnapshot = {
@@ -839,6 +867,9 @@ export type MeshSnapshot = {
   tun: boolean
   campus: string
   sshServer: string
+  recovery: string
+  unattended: boolean
+  pairedSsh: boolean
   localUser: string
   managed: boolean
   needsIsolation: boolean

@@ -12,6 +12,7 @@ if ($Offline -and ($Publish -or $DryRun)) { throw 'Use publish.ps1 when back onl
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/local-env.ps1"
 if ($Offline) { $env:CARGO_NET_OFFLINE = "true" }
+& "$PSScriptRoot/installer-template.ps1"
 $meterCore = Join-Path $project 'upstream/relay-mihomo-x64.exe'
 if (!(Test-Path -LiteralPath $meterCore)) {
     & "$project/client/vendor/relay-mihomo/rebuild-mihomo.ps1" -Output $meterCore
@@ -29,7 +30,10 @@ try {
     foreach ($tool in $tools) {
         Copy-Item -LiteralPath "$env:CARGO_TARGET_DIR/release/$tool.exe" -Destination "src-tauri/resources/$tool.exe" -Force
     }
-    pnpm exec tauri build --ci --bundles nsis -- --locked
+    cargo build --locked --release -p relaypilot-mesh-recovery
+    if ($LASTEXITCODE) { throw 'SSH recovery helper build failed' }
+    Copy-Item -LiteralPath "$env:CARGO_TARGET_DIR/release/relaypilot-mesh-recovery.exe" -Destination "src-tauri/sidecar/mesh-recovery.exe" -Force
+    pnpm exec tauri build --ci --bundles nsis --features mesh-recovery -- --locked
     if ($LASTEXITCODE) { throw 'RelayPilot build failed' }
     $version = (Get-Content -Raw -LiteralPath 'src-tauri/tauri.conf.json' | ConvertFrom-Json).version
     $product = (Get-Content -Raw -LiteralPath 'src-tauri/tauri.windows.conf.json' | ConvertFrom-Json).productName

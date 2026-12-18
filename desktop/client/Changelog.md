@@ -19,6 +19,13 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v3.1.1 · Windows 正式版
+
+- 新增一键安装，双击安装包即可按默认设置安装或在原目录升级，完成后自动打开客户端。
+- 恢复签名自动更新，已开启自动更新的兼容旧版可后台下载，待下次完整启动时升级。
+- 新增「一键 SSH」，可自动重连原网络、等待对端上线，验证登录后打开终端。
+- 新增「开启自动接收」，授权一次后可在开机联网时恢复本机 SSH，已有配对无需重做。
+
 ## v3.1.0 · Windows 正式版
 
 - 优化全站视觉设计，升级白瓷翡翠与黑曜极光双主题配色及半透明玻璃态卡片材质。

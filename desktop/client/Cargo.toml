@@ -8,6 +8,7 @@ members = [
   "crates/tauri-plugin-clash-verge-sysinfo",
   "crates/clash-verge-i18n",
   "crates/clash-verge-limiter",
+  "crates/relaypilot-mesh-recovery",
 ]
 exclude = ["vendor/policydesk-service"]
 resolver = "2"

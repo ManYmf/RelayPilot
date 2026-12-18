@@ -19,14 +19,15 @@ function ComparePayload([string]$Relative, [string]$Original) {
 # Tauri stamps the NSIS executable, then restores the build output to the unbundled marker.
 $compareExecutable = @"
 const fs = require('node:fs')
-const [build, bundle] = process.argv.slice(1).map(path => fs.readFileSync(path))
+const [build, bundle, recovery] = process.argv.slice(1).map(path => fs.readFileSync(path))
+if (recovery.length < 1024 || !bundle.includes(recovery)) throw Error('Bundled SSH recovery service does not match the build')
 const marker = Buffer.from('BUNDLE_TYPE_VAR_UNK')
 const offset = build.indexOf(marker)
 if (offset < 0 || build.indexOf(marker, offset + 1) !== -1) throw Error('Unexpected Tauri bundle marker')
 build.write('NSS', offset + marker.length - 3, 'ascii')
 if (!build.equals(bundle)) throw Error('Packaged executable differs from compiled executable beyond the NSIS bundle stamp')
 "@
-& node -e $compareExecutable "$env:CARGO_TARGET_DIR/release/RelayPilotDesk.exe" (Join-Path $out 'RelayPilotDesk.exe')
+& node -e $compareExecutable "$env:CARGO_TARGET_DIR/release/RelayPilotDesk.exe" (Join-Path $out 'RelayPilotDesk.exe') "$env:CARGO_TARGET_DIR/release/relaypilot-mesh-recovery.exe"
 if ($LASTEXITCODE) { throw 'Application executable verification failed' }
 ComparePayload 'LICENSE.txt' "$project/client/LICENSE"
 ComparePayload 'verge-mihomo.exe' "$project/upstream/relay-mihomo-x64.exe"

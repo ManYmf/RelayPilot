@@ -52,6 +52,7 @@ foreach ($core in 'verge-mihomo','verge-mihomo-alpha') {
 }
 
 $tauri = "$env:CARGO_TARGET_DIR/.tauri"
+Download 'https://raw.githubusercontent.com/tauri-apps/tauri/tauri-cli-v2.12.3/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi' "$downloads/tauri-2.12.3.nsi" '8AE02C66F8ADB4A0D15D97F984FBACD2B44262D8A4D03FEFAF6177F67F7008E5'
 Download 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip' "$downloads/nsis.zip" 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8'
 if (!(Test-Path "$tauri/NSIS/makensis.exe")) {
     Extract "$downloads/nsis.zip" $tauri

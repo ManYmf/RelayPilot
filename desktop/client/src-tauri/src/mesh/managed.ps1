@@ -26,6 +26,9 @@ $rule = 'RelayPilot-MeshSSH-In-TCP'
 
 $temporaryRule = 'RelayPilot-MeshSSH-Pair-TCP'
 $pendingFile = Join-Path $root 'prepared.json'
+$recoveryFile = Join-Path $root 'recovery.json'
+$recoveryExe = Join-Path $root 'recovery.exe'
+$recoveryName = 'RelayPilotMeshRecovery'
 
 function Test-MeshIPv4([string]$Address) {
     $ip = $null
@@ -34,10 +37,10 @@ function Test-MeshIPv4([string]$Address) {
         $ip.GetAddressBytes()[1] -in (64..127) -and $Address -ne '100.100.100.100'
 }
 
-function Get-MeshStatus {
+function Invoke-MeshCli([string]$Arguments) {
     $exe = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Tailscale\tailscale.exe'
     if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'tailscale-missing' }
-    $psi = [Diagnostics.ProcessStartInfo]::new($exe, 'status --json')
+    $psi = [Diagnostics.ProcessStartInfo]::new($exe, $Arguments)
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
@@ -49,14 +52,18 @@ function Get-MeshStatus {
         $errTask = $p.StandardError.ReadToEndAsync()
         if (!$p.WaitForExit(6000)) { $p.Kill(); throw 'tailscale-timeout' }
         if ($p.ExitCode -ne 0) { throw 'tailscale-unavailable' }
-        $status = $outTask.GetAwaiter().GetResult() | ConvertFrom-Json
-        if ($status.BackendState -ne 'Running' -or $status.Self.Online -isnot [bool] -or
-            !$status.Self.Online -or !$status.Self.ID) { throw 'self-offline' }
-        return $status
+        return $outTask.GetAwaiter().GetResult()
     } finally { $p.Dispose() }
 }
 
-function Get-MeshNode($Status, [string]$PeerIp) {
+function Get-MeshStatus {
+    $status = Invoke-MeshCli 'status --json' | ConvertFrom-Json
+    if ($status.BackendState -ne 'Running' -or $status.Self.Online -isnot [bool] -or
+        !$status.Self.Online -or $status.Self.Expired -or !$status.Self.ID) { throw 'self-offline' }
+    return $status
+}
+
+function Get-MeshNode($Status, [string]$PeerIp, [switch]$AllowOfflinePeer) {
     if (!(Test-MeshIPv4 $PeerIp)) { throw 'invalid-ip' }
     $local = @($Status.Self.TailscaleIPs | Where-Object { Test-MeshIPv4 $_ })
     if ($local.Count -ne 1 -or !$Status.Self.ID) { throw 'missing-local-ip' }
@@ -65,7 +72,7 @@ function Get-MeshNode($Status, [string]$PeerIp) {
     if ($remote.Count -ne 1 -or !$remote[0].ID -or $remote[0].ID -ceq $Status.Self.ID) {
         throw 'unknown-or-ambiguous-peer'
     }
-    if ($remote[0].Online -isnot [bool] -or !$remote[0].Online -or $remote[0].Expired) {
+    if ($remote[0].Online -isnot [bool] -or (!$AllowOfflinePeer -and !$remote[0].Online) -or $remote[0].Expired) {
         throw 'peer-offline'
     }
     [pscustomobject]@{ LocalIp = $local[0]; LocalId = $Status.Self.ID; PeerIp = $PeerIp; PeerId = $remote[0].ID }
@@ -212,9 +219,11 @@ function Assert-ProtectedItem([string]$Path) {
 function Write-NewProtectedFile([string]$Path, [string]$Content) {
     $stream = [IO.FileStream]::new($Path, 'CreateNew',
         'Write', 'None', 4096, 'None', (New-MeshSecurity))
-    try { $bytes = [Text.Encoding]::UTF8.GetBytes($Content); $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) }
-    finally { $stream.Dispose() }
-    Assert-ProtectedItem $Path
+    try {
+        try { $bytes = [Text.Encoding]::UTF8.GetBytes($Content); $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) }
+        finally { $stream.Dispose() }
+        Assert-ProtectedItem $Path
+    } catch { [IO.File]::Delete($Path); throw }
 }
 
 function Get-MeshEd25519([string]$Record) {
@@ -235,8 +244,8 @@ function Assert-MeshSession($Request) {
     }
 }
 
-function Assert-MeshIdentity($Data) {
-    $node = Get-MeshNode (Get-MeshStatus) $Data.peerIp
+function Assert-MeshIdentity($Data, [switch]$AllowOfflinePeer) {
+    $node = Get-MeshNode (Get-MeshStatus) $Data.peerIp -AllowOfflinePeer:$AllowOfflinePeer
     if ($node.LocalId -cne $Data.localId -or $node.PeerId -cne $Data.peerId -or $node.LocalIp -cne $Data.localIp) {
         throw 'Tailscale identity changed.'
     }
@@ -517,10 +526,11 @@ function Remove-ManagedRule([string]$Name) {
     }
 }
 
-function Remove-PairFiles {
+function Remove-PairFiles([switch]$KeepState) {
     if (!(Test-Path -LiteralPath $root)) { return }
     Assert-ProtectedItem $root
     foreach ($file in @($pair,$config,"$hostKey.pub",$hostKey,$pendingFile,$stateFile)) {
+        if ($KeepState -and $file -eq $stateFile) { continue }
         if ([IO.File]::Exists($file)) {
             if ((Get-Item -LiteralPath $file -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
                 throw 'Unexpected link in the managed directory.'
@@ -528,10 +538,21 @@ function Remove-PairFiles {
             [IO.File]::Delete($file)
         }
     }
-    if (!(Test-Path -LiteralPath $receipt)) { [IO.Directory]::Delete($root, $false) }
+    if (!$KeepState -and !(Test-Path -LiteralPath $receipt)) { [IO.Directory]::Delete($root, $false) }
 }
 
-function Undo-MeshServer($State) {
+function Undo-MeshServer($State, [switch]$Report) {
+    $result = @{}
+    if ($State.configHash) {
+        try {
+            if ((Test-Path -LiteralPath $recoveryFile) -or (Test-Path -LiteralPath $recoveryExe) -or (Get-RecoveryService)) {
+                $result = Disable-MeshRecovery $State -Revoke
+            }
+        } catch {
+            # An unreadable helper record must not leave an SSH grant in place.
+            $result = @{cleanupIncomplete=$true}
+        }
+    }
     if ($State.listener) { Remove-ManagedRule $temporaryRule }
     if ($State.standalone) {
         if ($State.configHash) { Remove-StandaloneService }
@@ -547,8 +568,10 @@ function Undo-MeshServer($State) {
     }
     if ($State.configHash) { Remove-ManagedRule $rule }
     if (!$State.standalone -and $State.restoreRule) { $null = Enable-NetFirewallRule -Name $stockRule -PolicyStore PersistentStore }
-    Remove-PairFiles
-    Set-MeshMarker ''
+    Remove-PairFiles -KeepState:([bool]$result.cleanupIncomplete)
+    if (!$result.cleanupIncomplete) { Set-MeshMarker '' }
+    elseif (!$Report) { throw 'SSH access revoked. Recovery files require inspection.' }
+    if ($Report) { return $result }
 }
 
 function Assert-HostKey($State) {
@@ -564,7 +587,7 @@ function Assert-ServerConfig {
     if ($LASTEXITCODE) { throw 'OpenSSH rejected the server configuration.' }
 }
 
-function Start-MeshServer($State) {
+function Start-MeshServer($State, [switch]$AllowOfflinePeer, [switch]$Report) {
     $svc = Get-StockService
     if ($svc.PathName -ne $command -or $svc.State -notin @('Stopped','Running')) {
         throw 'Expected a RelayPilot-managed SSH service.'
@@ -579,7 +602,7 @@ function Start-MeshServer($State) {
     foreach ($path in @($config,$pair)) { Assert-ProtectedItem $path }
     if ((Get-FileHash -LiteralPath $config).Hash -cne $State.configHash -or
         (Get-FileHash -LiteralPath $pair).Hash -cne $State.pairHash) { throw 'Managed SSH configuration changed.' }
-    $alias = Assert-MeshIdentity $State
+    $alias = Assert-MeshIdentity $State -AllowOfflinePeer:$AllowOfflinePeer
     Assert-ScopedRule $State $rule $sshd $alias
     $start = $svc.State -eq 'Stopped'
     $first = !(Test-Path -LiteralPath $defaultConfig) -and !(Test-Path -LiteralPath $receipt)
@@ -593,7 +616,10 @@ function Start-MeshServer($State) {
             $svc = Get-StockService
             $bindings = @(Get-NetTCPConnection -State Listen | Where-Object OwningProcess -eq $svc.ProcessId)
             if ($svc.State -eq 'Running' -and $bindings.Count -eq 1 -and
-                $bindings[0].LocalAddress -ceq $State.localIp -and $bindings[0].LocalPort -eq 22) { return }
+                $bindings[0].LocalAddress -ceq $State.localIp -and $bindings[0].LocalPort -eq 22) {
+                if ($Report -and $start) { return $svc.ProcessId }
+                return
+            }
             Start-Sleep -Milliseconds 300
         }
         throw 'Could not verify a single SSH listener on the Tailscale interface.'
@@ -700,7 +726,9 @@ function Complete-MeshPreparation($Request, $State) {
 
 function Invoke-MeshManaged($Request) {
     $action = $Request.action
-    if ($action -cnotin @('prepare','abort','commit','undo','start')) { throw 'Unsupported SSH operation.' }
+    if ($action -cnotin @('prepare','abort','commit','undo','start','enable-recovery','disable-recovery','resume')) {
+        throw 'Unsupported SSH operation.'
+    }
     if ($action -in @('commit','abort')) { Assert-MeshSession $Request }
     $file = $null
     if (Test-Path -LiteralPath $root) {
@@ -722,6 +750,7 @@ function Invoke-MeshManaged($Request) {
             # lost the record needed to undo the service or firewall changes.
             $svc = Get-CimInstance Win32_Service -Filter "Name='sshd'"
             if ($svc.PathName -eq $command -or $svc.DisplayName -eq 'RelayPilot OpenSSH Server' -or
+                (Test-Path -LiteralPath $recoveryFile) -or (Test-Path -LiteralPath $recoveryExe) -or (Get-RecoveryService) -or
                 (Get-Rules | Where-Object Name -in @($rule,$temporaryRule))) {
                 throw 'Managed SSH records are missing. Check the service and firewall before continuing.'
             }
@@ -741,12 +770,16 @@ function Invoke-MeshManaged($Request) {
     if ($action -in @('commit','abort') -and $state.session -cne $Request.session) {
         throw 'The SSH session is no longer current.'
     }
+    if ($action -in @('start','enable-recovery','disable-recovery','resume') -and $file -ne $stateFile) {
+        throw 'Pairing is unfinished. Undo and pair again.'
+    }
     switch ($action) {
         'commit' { Complete-MeshPreparation $Request $state }
-        'start' {
-            if ($file -ne $stateFile) { throw 'Pairing is unfinished. Undo and pair again.' }
-            Start-MeshServer $state
-        }
+        'start' { Start-MeshServer $state -AllowOfflinePeer }
+        'enable-recovery' { Enable-MeshRecovery $state $Request }
+        'disable-recovery' { return Disable-MeshRecovery $state }
+        'resume' { Resume-MeshServer $state }
+        'undo' { return Undo-MeshServer $state -Report }
         default { Undo-MeshServer $state }
     }
     return @{}

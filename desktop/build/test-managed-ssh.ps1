@@ -1,12 +1,14 @@
 # Offline only. Do not dot-source the worker or execute its entry point.
 # Run under both Windows PowerShell 5.1 and PowerShell 7.
 $ErrorActionPreference = 'Stop'
-$file = Join-Path $PSScriptRoot '..\client\src-tauri\src\mesh\managed.ps1'
+$folder = Join-Path $PSScriptRoot '..\client\src-tauri\src\mesh'
 $errors = $null
-$ast = [Management.Automation.Language.Parser]::ParseFile($file, [ref]$null, [ref]$errors)
+$source = (Get-Content "$folder\managed.ps1","$folder\recovery.ps1" -Raw -Encoding UTF8) -join [Environment]::NewLine
+$ast = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$null, [ref]$errors)
 if ($errors) { throw $errors[0].Message }
 $skip = @('Get-MeshStatus','Get-MeshRoute','Set-MeshMarker','Assert-TrustedOpenSsh','Invoke-MeshCapabilityInstall','New-StandaloneService',
-    'New-ManagedDirectory','Assert-ProtectedItem','Write-NewProtectedFile','New-MeshHostKey','Assert-ServerConfig')
+    'New-ManagedDirectory','Assert-ProtectedItem','Write-NewProtectedFile','New-MeshHostKey','Assert-ServerConfig',
+    'Invoke-MeshCli','Write-RecoveryImage')
 foreach ($statement in $ast.EndBlock.Statements) {
     if ($statement -is [Management.Automation.Language.FunctionDefinitionAst] -and $statement.Name -notin $skip) {
         . ([scriptblock]::Create($statement.Extent.Text))
@@ -36,6 +38,9 @@ $defaultTemplate = Join-Path $dir 'template'
 $receipt = Join-Path $root 'windows-template.stamp'
 $stateFile = Join-Path $root 'state.json'
 $pendingFile = Join-Path $root 'prepared.json'
+$recoveryFile = Join-Path $root 'recovery.json'
+$recoveryExe = Join-Path $root 'recovery.exe'
+$recoveryName = 'RelayPilotMeshRecovery'
 $config = Join-Path $root 'sshd_config'
 $pair = Join-Path $root 'pair.pub'
 $hostKey = Join-Path $root 'host_ed25519'
@@ -51,11 +56,13 @@ $inputData = @{
     localId='A'; localIp='100.64.0.2'; peerId='B'; peerIp='100.64.0.3'
     program = Join-Path $dir 'mock.exe'; listener=$true; session=$id; user='alice'
 }
-$status = '{"Self":{"ID":"A","TailscaleIPs":["100.64.0.2"]},"Peer":{"nodekey:1":{"Online":true,"ID":"B","TailscaleIPs":["100.64.0.3"]}}}' | ConvertFrom-Json
+$status = '{"CurrentTailnet":{"Name":"lab.example"},"Self":{"ID":"A","UserID":7,"TailscaleIPs":["100.64.0.2"]},"Peer":{"nodekey:1":{"Online":true,"Expired":false,"ID":"B","TailscaleIPs":["100.64.0.3"]}}}' | ConvertFrom-Json
+$inputData.scope='6312eb616feb99d9ad9b26375dda17b6247d2f2338292ba924646bdbc991e32a'
+$inputData.image=[Convert]::ToBase64String([byte[]](77,90)+([byte[]]@(1)*1024))
 $db = @{
     marker=''; rules=@{}; route='Tailscale Tunnel'; service=$null; installed=@()
     failStart=$false; failInstall=$false; account='sid-alice'; occupied=$false
-    phases=@(); installCalls=@()
+    phases=@(); installCalls=@(); recovery=$null; unattended=$false
 }
 
 # Mocks for every elevated effect. No real process is launched.
@@ -68,8 +75,32 @@ $db.source = 'Local'
 $db.aliasMismatch = $false
 function Resolve-MeshLocalSid { if ($db.aliasMismatch) {return 'different'}; return $db.account }
 function Get-LocalUser { @{ Name='Alice'; Enabled=$true; PrincipalSource=$db.source; SID=@{Value=$db.account} } }
-function Get-CimInstance { $db.service }
+function Invoke-MeshCli($Arguments) {
+    switch ($Arguments) {
+        'debug prefs' {
+            @{ControlURL='https://control.example/'; RouteAll=$false; CorpDNS=$false; ExitNodeID=''; ExitNodeIP=''
+              ForceDaemon=$db.unattended; ShieldsUp=$db.blocked} | ConvertTo-Json -Compress
+        }
+        'set --unattended=true' { $db.unattended=$true }
+        'set --unattended=false' { $db.unattended=$false }
+        default { throw 'Unexpected Tailscale command' }
+    }
+}
+function Write-RecoveryImage([byte[]]$Bytes) { [IO.File]::WriteAllBytes($recoveryExe,$Bytes) }
+function New-Service($Name,$DisplayName,$StartupType,$BinaryPathName) {
+    if ($Name -ne $recoveryName -or $StartupType -ne 'Automatic' -or $db.recovery) { throw 'Unexpected service creation' }
+    $db.recovery=@{PathName=$BinaryPathName; DisplayName=$DisplayName; StartName='LocalSystem'; StartMode='Auto'; State='Stopped'}
+    if ($db.collision) { throw 'mock existing service' }
+}
+function Get-CimInstance($ClassName,$Filter) {
+    if ($Filter -eq "Name='RelayPilotMeshRecovery'") { return $db.recovery }
+    return $db.service
+}
 function Invoke-CimMethod($InputObject, $MethodName, $Arguments) {
+    if ($MethodName -eq 'Delete' -and $InputObject.State -eq 'Stopped' -and $InputObject.DisplayName -eq 'RelayPilot SSH Recovery') {
+        $db.recovery=$null
+        return @{ReturnValue=0}
+    }
     if ($MethodName -eq 'Delete' -and $InputObject.State -eq 'Stopped' -and $InputObject.DisplayName -eq 'RelayPilot OpenSSH Server') {
         $db.service = $null
         return @{ ReturnValue=0 }
@@ -78,12 +109,20 @@ function Invoke-CimMethod($InputObject, $MethodName, $Arguments) {
     $db.service.PathName = $Arguments.PathName
     @{ ReturnValue=0 }
 }
-function Start-Service {
+function Start-Service($Name) {
+    if ($Name -eq $recoveryName) {
+        if ($db.failRecovery) { throw 'mock recovery failure' }
+        $db.recovery.State='Running'
+        return
+    }
     if ($db.failStart) { throw 'mock start failure' }
     $db.service.State='Running'
     if (![IO.File]::Exists($defaultConfig)) { [IO.File]::Copy($defaultTemplate, $defaultConfig) }
 }
-function Stop-Service { $db.service.State='Stopped' }
+function Stop-Service($Name) {
+    if ($Name -eq $recoveryName) { $db.recovery.State='Stopped' }
+    else { $db.service.State='Stopped' }
+}
 function Get-NetTCPConnection {
     if ($db.occupied) { [pscustomobject]@{LocalPort=22; OwningProcess=66} }
     if ($db.service.State -eq 'Running') {
@@ -191,6 +230,9 @@ try {
     Assert-Error { Invoke-TestAction 'prepare' } 'already in use'
     $db.occupied = $false
     Assert-Condition (!$db.installed) 'no changes on unsafe setup'
+    $status.Peer.'nodekey:1'.Online=$false
+    Assert-Error { Invoke-TestAction 'prepare' } 'peer-offline'
+    $status.Peer.'nodekey:1'.Online=$true
 
     $pipeline = [PowerShell]::Create()
     try {
@@ -268,6 +310,61 @@ try {
     Invoke-TestAction 'start'
     Invoke-TestAction 'start'
     Assert-Condition ($db.service.State -eq 'Running') 'start after reboot'
+    $peer = $status.Peer.'nodekey:1'
+    $peer.Online=$false
+    $db.service.State='Stopped'
+    Invoke-TestAction 'start'
+    Assert-Condition ($db.service.State -eq 'Running') 'an offline partner does not block a verified local listener'
+    $db.service.State='Stopped'
+    $db.collision=$true
+    Assert-Error { Invoke-TestAction 'enable-recovery' } 'mock existing service'
+    Assert-Condition ($db.recovery -and !$db.unattended -and $db.service.State -eq 'Stopped') 'rollback never removes a service created by another installer'
+    $db.recovery=$null
+    $db.collision=$false
+    $db.failRecovery=$true
+    Assert-Error { Invoke-TestAction 'enable-recovery' } 'mock recovery failure'
+    Assert-Condition (!$db.unattended -and !$db.recovery -and !(Test-Path $recoveryFile) -and !(Test-Path $recoveryExe)) 'failure restores original preferences and removes the helper'
+    Assert-Condition ($db.service.State -eq 'Stopped') 'failed enrollment rolls back a newly started SSH listener'
+    Invoke-TestAction 'start'
+    Assert-Error { Invoke-TestAction 'enable-recovery' } 'mock recovery failure'
+    Assert-Condition ($db.service.State -eq 'Running') 'failed enrollment preserves an existing listener'
+    $db.failRecovery=$false
+    Invoke-TestAction 'enable-recovery'
+    Assert-Condition ($db.unattended -and $db.recovery.State -eq 'Running' -and $db.service.StartMode -eq 'Manual') 'separate startup helper'
+    $db.recovery=$null
+    Invoke-TestAction 'enable-recovery'
+    Assert-Condition ($db.recovery.State -eq 'Running') 'resume interrupted registration without resetting the original unattended preference'
+    $db.recovery=$null
+    [IO.File]::Delete($recoveryExe)
+    Invoke-TestAction 'enable-recovery'
+    Assert-Condition ($db.recovery.State -eq 'Running' -and (Test-Path $recoveryExe)) 'resume enrollment interrupted before writing the helper'
+    $db.service.State='Stopped'
+    $peer.ID='other'
+    Assert-Error { Invoke-TestAction 'resume' } 'identity changed'
+    $peer.ID='B'
+    $peer.Expired=$true
+    Assert-Error { Invoke-TestAction 'resume' } 'peer-offline'
+    $peer.Expired=$false
+    $status.Self.UserID=9
+    Assert-Error { Invoke-TestAction 'resume' } 'account or controller changed'
+    $status.Self.UserID=7
+    $db.blocked=$true
+    Assert-Error { Invoke-TestAction 'resume' } 'incoming connection'
+    $db.blocked=$false
+    $db.unattended=$false
+    Assert-Error { Invoke-TestAction 'resume' } 'unattended mode is off'
+    Assert-Condition (!$db.unattended -and $db.service.State -eq 'Stopped') 'background checks never override user settings'
+    $db.unattended=$true
+    Invoke-TestAction 'resume'
+    Assert-Condition ($db.service.State -eq 'Running') 'resume after cold boot while peer is offline'
+    $db.recovery.DisplayName='changed'
+    Assert-Error { Invoke-TestAction 'disable-recovery' } 'ownership changed'
+    $db.recovery.DisplayName='RelayPilot SSH Recovery'
+    $peer.ID='removed'
+    Invoke-TestAction 'disable-recovery'
+    Assert-Condition (!$db.unattended -and !$db.recovery -and $db.service.State -eq 'Running') 'disable keeps the active SSH session'
+    $peer.ID='B'
+    $peer.Online=$true
     Invoke-TestAction 'abort'
     Assert-Condition (!$db.marker -and $db.service.State -eq 'Stopped' -and $db.service.PathName -eq $sshd -and $db.rules.Count -eq 1) 'rollback after peer failed commit'
     Invoke-TestAction 'prepare'
@@ -329,12 +426,28 @@ try {
     Assert-Error { Invoke-TestAction 'start' } 'ownership changed'
     Assert-Error { Invoke-TestAction 'undo' } 'ownership changed'
     $db.service.DisplayName='RelayPilot OpenSSH Server'
+    $db.unattended=$true
+    Invoke-TestAction 'enable-recovery'
+    $db.service.State='Stopped'
+    Invoke-TestAction 'resume'
     Invoke-TestAction 'undo'
+    Assert-Condition ($db.unattended -and !$db.recovery -and !(Test-Path $recoveryFile) -and !(Test-Path $recoveryExe)) 'undo preserves a pre-existing unattended setting'
     Assert-Condition (!$db.service -and !$db.marker -and !$db.rules.Count) 'standalone undo removes the owned service'
+    Invoke-TestAction 'prepare'
+    Invoke-TestAction 'commit'
+    Invoke-TestAction 'enable-recovery'
+    $saved=[IO.File]::ReadAllText($recoveryFile)
+    [IO.File]::Delete($recoveryFile)
+    $partial=Invoke-MeshManaged @{action='undo'}
+    Assert-Condition ($partial.cleanupIncomplete -and !$db.service -and !$db.recovery -and !$db.rules.Count -and
+        !(Test-Path $pair) -and (Test-Path $stateFile) -and (Test-Path $recoveryExe) -and $db.marker) 'missing recovery record does not block revocation or report a clean uninstall'
+    [IO.File]::WriteAllText($recoveryFile,$saved)
+    Invoke-TestAction 'undo'
+    Assert-Condition (!$db.marker -and !(Test-Path $recoveryFile) -and !(Test-Path $stateFile)) 'retry after recovering the protected record'
     Write-Output "PASS managed SSH offline on PowerShell $($PSVersionTable.PSVersion)"
 } finally {
     [IO.File]::Delete((Join-Path $dir 'sshd_config_default'))
-    foreach ($leaf in @($pair,$config,$pendingFile,$stateFile,$hostKey,"$hostKey.pub",$receipt,$defaultConfig,$defaultTemplate,$inputData.program)) {
+    foreach ($leaf in @($pair,$config,$pendingFile,$stateFile,$hostKey,"$hostKey.pub",$receipt,$defaultConfig,$defaultTemplate,$inputData.program,$recoveryFile,$recoveryExe)) {
         if ($leaf.StartsWith($dir + '\') -and [IO.File]::Exists($leaf)) { [IO.File]::Delete($leaf) }
     }
     if ([IO.Directory]::Exists($root)) { [IO.Directory]::Delete($root,$false) }

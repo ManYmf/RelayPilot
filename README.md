@@ -1,14 +1,16 @@
 # RelayPilot
 
-**[下载 RelayPilot 3.1.0 正式版 · Windows x64](https://github.com/ManYmf/RelayPilot/releases/download/v3.1.0/RelayPilot_3.1.0_x64-setup.exe)** · [发行说明与 SHA-256](https://github.com/ManYmf/RelayPilot/releases/tag/v3.1.0) · [使用说明](./desktop/使用说明.md)
+**[一键安装 RelayPilot 3.1.1 正式版 · Windows x64](https://github.com/ManYmf/RelayPilot/releases/download/v3.1.1/RelayPilot_3.1.1_x64-setup.exe)** · [发行说明与 SHA-256](https://github.com/ManYmf/RelayPilot/releases/tag/v3.1.1) · [使用说明](./desktop/使用说明.md)
 
 RelayPilot 在「控制中心」集中管理系统代理、TUN、南大 VPN、虚拟内网和远程工作区，支持 Clash/Mihomo 订阅、WireGuard 配置、可视化分流、智能选线和网站用量统计。
 
-**3.1.0 全面升级桌面端视觉体验。** 换装「极光翡翠琉璃」白瓷浅色 / 黑曜深色双主题，重塑「控制中心」极光驾驶舱、磨砂玻璃卡片、实时流量渐变波形图与发光胶囊开关，并统一代理、订阅、设置与解锁页面的暗色材质。同时完整保留 3.0.1 的 TUN 应用绕行功能（打开「设置 → 系统设置」，点「虚拟网卡模式」旁的齿轮即可配置「直连放行应用」）。
+**3.1.1 新增一键安装、一键 SSH 和自动接收。** 下载上方安装包后双击，确认 Windows 管理员授权即可。首次安装使用默认目录，升级沿用原目录和用户数据，完成后自动打开客户端。若需要自选目录，可使用 `/WIZARD` 启动安装向导。
 
-从 3.1.0 起，点击「设置 → RelayPilot 基础设置 → 检查更新」会自动同时检查签名更新通道与 GitHub 最新正式版，下载后自动校验 [SHA-256](https://github.com/ManYmf/RelayPilot/releases/download/v3.1.0/SHA256SUMS.txt) 并拉起升级安装；首次从旧版本升级到 3.1.0 请先从上方链接手动下载安装，升级前从托盘退出客户端并备份 `%APPDATA%\app.relaypilot.preview`，运行安装程序时保留用户数据。
+**旧版升级**　Windows x64 的 2.5.16、2.5.17、3.0.0、3.0.1 和 3.1.0 共用签名更新通道。开启自动更新后，后台检查并下载，下次完整启动时尝试安装。也可以在「设置 → RelayPilot 基础设置 → 检查更新」主动升级。更早版本或无法访问更新通道时，请直接下载安装包。升级前请备份 `%APPDATA%\app.relaypilot.preview`。本版提供应用更新签名，未加 Windows 发布者签名。手动下载可核对 [SHA-256](https://github.com/ManYmf/RelayPilot/releases/download/v3.1.1/SHA256SUMS.txt)。
 
 ## 双机 SSH
+
+已有托管配对时，在需要接受登录的电脑上点「虚拟内网 → 开启自动接收」并确认 Windows 授权。两台都开启后，从任一端点击「一键 SSH」即可使用已配对的账户和密钥。对端需要开机、未休眠且已接入同一 Tailscale 网络，无需打开 RelayPilot。
 
 在两台电脑的「虚拟内网」中安装 Tailscale，登录同一专用网络，分别选中对方并点击「配对 SSH」。核对两端的登录账户和 8 位码，确认后等待双方的公钥登录检查通过。无需手动运行脚本。安装或升级 RelayPilot 本身不会启用 SSH。
 

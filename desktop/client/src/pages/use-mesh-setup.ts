@@ -5,7 +5,8 @@ import { dismissSetup, runSetup, useSetupSession } from '@/store/mesh-setup'
 
 export type SetupRequest =
   | { action: 'pair'; peer: MeshDevice }
-  | { action: 'start' | 'undo' }
+  | { action: 'enableRecovery'; peerId: string; identity: string }
+  | { action: 'start' | 'undo' | 'disableRecovery' }
 
 export function useMeshSetup() {
   const [request, setRequest] = useState<SetupRequest | null>(null)

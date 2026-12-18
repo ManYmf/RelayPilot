@@ -44,10 +44,48 @@ pub(super) enum Request {
     ),
     Start,
     Undo,
+    EnableRecovery(RecoveryBinding),
+    DisableRecovery,
     Prepare(Endpoint, bool),
     Commit(String),
     Abort,
-    Finish,
+    Finish(Option<RecoveryBinding>),
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct RecoveryBinding {
+    pub(super) local_id: String,
+    pub(super) peer_id: String,
+    pub(super) peer_ip: String,
+    pub(super) scope: String,
+}
+
+const MANAGED: &str = concat!(
+    include_str!("standalone.ps1"),
+    "\n",
+    include_str!("recovery.ps1"),
+    "\n",
+    include_str!("managed.ps1")
+);
+
+#[cfg(feature = "mesh-recovery")]
+const RECOVERY: &[u8] = include_bytes!("../../sidecar/mesh-recovery.exe");
+
+#[cfg(not(feature = "mesh-recovery"))]
+const RECOVERY: &[u8] = &[];
+
+async fn enable_recovery(binding: RecoveryBinding) -> Result<Value> {
+    ensure!(
+        !RECOVERY.is_empty(),
+        "当前构建未包含 SSH 恢复服务。请使用完整的 Windows 安装包。"
+    );
+    let mut data = serde_json::to_value(binding)?;
+    data["action"] = json!("enable-recovery");
+    // Only the elevated executable supplies service bytes, never the calling
+    // webview, a mutable file next to the app or an IPC payload.
+    data["image"] = Value::String(STANDARD.encode(RECOVERY));
+    invoke(MANAGED, data, None).await
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -265,8 +303,7 @@ async fn managed(
         ensure!(valid_key(key), "Invalid peer key");
         data["peerKey"] = json!(key);
     }
-    let script = concat!(include_str!("standalone.ps1"), "\n", include_str!("managed.ps1"));
-    invoke(script, data, pipe).await
+    invoke(MANAGED, data, pipe).await
 }
 
 async fn receive(pipe: &mut NamedPipeClient) -> Result<Request> {
@@ -279,7 +316,7 @@ async fn reply(pipe: &mut NamedPipeClient, result: Result<Value>) -> Result<()> 
 }
 
 // Abort on disconnect, including when the UI exits while waiting for the other PC.
-async fn pairing(pipe: &mut NamedPipeClient, session: &str, endpoint: &Endpoint, standalone: bool) -> Result<()> {
+async fn pairing(pipe: &mut NamedPipeClient, session: &str, endpoint: &Endpoint, standalone: bool) -> Result<Value> {
     let selected = Some((endpoint, standalone));
     let host = managed("prepare", session, selected, None, Some(pipe)).await?;
     reply(pipe, Ok(host)).await?;
@@ -291,8 +328,17 @@ async fn pairing(pipe: &mut NamedPipeClient, session: &str, endpoint: &Endpoint,
         Request::Abort => bail!("cancel"),
         _ => bail!("Invalid setup transition"),
     }
-    ensure!(matches!(receive(pipe).await?, Request::Finish), "cancel");
-    Ok(())
+    let Request::Finish(recovery) = receive(pipe).await? else {
+        bail!("cancel");
+    };
+    // Both keys and the verified login are already committed. A policy blocking
+    // unattended mode must not tear down a working pair on just one computer.
+    if let Some(binding) = recovery
+        && let Err(err) = enable_recovery(binding).await
+    {
+        return Ok(json!({"recoveryError": err.to_string()}));
+    }
+    Ok(json!({}))
 }
 
 pub async fn admin_entry() -> Result<()> {
@@ -323,18 +369,19 @@ pub async fn admin_entry() -> Result<()> {
         }
         Request::Undo => managed("undo", session, None, None, None).await,
         Request::Start => managed("start", session, None, None, None).await,
-        Request::Prepare(endpoint, standalone) => {
-            if let Err(err) = pairing(&mut pipe, session, &endpoint, standalone).await {
+        Request::EnableRecovery(binding) => enable_recovery(binding).await,
+        Request::DisableRecovery => managed("disable-recovery", session, None, None, None).await,
+        Request::Prepare(endpoint, standalone) => match pairing(&mut pipe, session, &endpoint, standalone).await {
+            Err(err) => {
                 let rollback = managed("abort", session, None, None, None).await;
                 match rollback {
                     Ok(_) if err.to_string() == "cancel" => Ok(json!({})),
                     Ok(_) => Err(err),
                     Err(e) => Err(anyhow::anyhow!("{err}；请核对撤销状态。{e}")),
                 }
-            } else {
-                Ok(json!({}))
             }
-        }
+            Ok(info) => Ok(info),
+        },
         _ => bail!("Invalid setup request"),
     };
     reply(&mut pipe, result).await
@@ -378,8 +425,8 @@ Write-Output '{}'
         };
         assert_eq!((first.phase, first.percent), (MeshSetupPhase::Server, Some(47)));
         assert_eq!((second.phase, second.percent), (MeshSetupPhase::Keys, None));
-        write_frame(&mut server, &Request::Finish).await?;
-        assert!(matches!(receive(&mut client).await?, Request::Finish));
+        write_frame(&mut server, &Request::Finish(None)).await?;
+        assert!(matches!(receive(&mut client).await?, Request::Finish(None)));
         Ok(())
     }
 }

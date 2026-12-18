@@ -5,6 +5,8 @@ mod client;
 mod exchange;
 #[cfg(windows)]
 mod provision;
+#[cfg(windows)]
+mod quick;
 mod routes;
 mod setup;
 #[cfg(windows)]
@@ -118,6 +120,17 @@ impl Preferences {
         let local = status.local.as_ref()?;
         let peer = status.peers.iter().find(|p| &p.id == id)?;
         if &local.id == id
+            || status.peers.iter().filter(|p| &p.id == id).count() != 1
+            || self.credentials.as_ref().is_some_and(|c| {
+                !matches!(client::mesh_ip(&c.peer_ip), Some(std::net::IpAddr::V4(_)))
+                    || !peer.ips.contains(&c.peer_ip)
+                    || peer
+                        .ips
+                        .iter()
+                        .filter(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok())
+                        .count()
+                        != 1
+            })
             || peer
                 .ips
                 .iter()
@@ -143,6 +156,9 @@ pub struct MeshSnapshot {
     tun: bool,
     campus: String,
     ssh_server: String,
+    recovery: String,
+    unattended: bool,
+    paired_ssh: bool,
     local_user: String,
     managed: bool,
     needs_isolation: bool,
@@ -245,6 +261,7 @@ async fn inspect(prefs: &Preferences) -> (MeshSnapshot, Vec<String>) {
         diagnostics.push("无法读取 Windows 网卡与路由，暂停远程连接。".into());
         routes::Observation {
             ssh: "unknown".into(),
+            recovery: "unknown".into(),
             ..Default::default()
         }
     });
@@ -324,6 +341,9 @@ async fn inspect(prefs: &Preferences) -> (MeshSnapshot, Vec<String>) {
         tun,
         campus: campus.as_str().into(),
         ssh_server: observed.ssh,
+        recovery: observed.recovery,
+        unattended: status.unattended,
+        paired_ssh: prefs.credentials.is_some(),
         local_user: setup::local_user(),
         managed: prefs.credentials.is_some() || setup::managed(),
         needs_isolation: status.needs_isolation,
@@ -574,8 +594,10 @@ pub async fn mesh_setup(
     action: String,
     peer_id: Option<String>,
     user: Option<String>,
+    recovery: Option<bool>,
+    identity: Option<String>,
 ) -> CmdResult<setup::MeshSetupStatus> {
-    Ok(setup::command(&action, peer_id, user).await?)
+    Ok(setup::command(&action, peer_id, user, recovery.unwrap_or_default(), identity).await?)
 }
 
 async fn destination(id: &str) -> CmdResult<(String, Preferences)> {
@@ -608,7 +630,7 @@ pub async fn mesh_launch(kind: String, peer_id: String) -> CmdResult {
     if !client::valid_username(&prefs.username) {
         return Err("请先保存远端 SSH 用户名。".into());
     }
-    Ok(client::launch(&kind, &ip, &prefs.username, prefs.credentials, None).await?)
+    Ok(client::launch(&kind, &ip, &prefs.username, prefs.credentials, None, None).await?)
 }
 
 #[tauri::command]
@@ -625,7 +647,7 @@ pub async fn open_remote_project(peer_id: String, identity: String, tool: String
     if identity.is_empty() || identity != prefs.identity() {
         return Err("The paired device or account changed. Confirm this workspace again.".into());
     }
-    Ok(client::launch(&tool, &ip, &prefs.username, prefs.credentials, folder).await?)
+    Ok(client::launch(&tool, &ip, &prefs.username, prefs.credentials, folder, None).await?)
 }
 
 #[tauri::command]
@@ -769,6 +791,20 @@ mod tests {
         });
         assert!(prefs.paired(&status).is_none());
         status.peers.pop();
+        let managed = Preferences {
+            credentials: Some(Credentials {
+                peer_ip: "100.64.4.4".into(),
+                key_id: "test".into(),
+                host: "host".into(),
+            }),
+            ..prefs.clone()
+        };
+        assert!(managed.paired(&status).is_some());
+        status.peers[0].ips = vec!["100.64.4.5".into()];
+        assert!(managed.paired(&status).is_none());
+        assert!(prefs.paired(&status).is_some());
+        status.peers[0].ips.push("100.64.4.4".into());
+        assert!(managed.paired(&status).is_none());
         status.local = None;
         assert!(prefs.paired(&status).is_none());
     }

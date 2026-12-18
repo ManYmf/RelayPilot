@@ -61,7 +61,9 @@ function accept(status: MeshSetupStatus) {
   failures = 0
   const active = !['error', 'done', 'idle'].includes(status.stage)
   if (active) {
-    task ??= beginTask('meshSetup')
+    task ??= beginTask(
+      status.operation === 'connectSsh' ? 'meshLaunch' : 'meshSetup',
+    )
     task.requestConfirmation(status.stage === 'verify' && !snapshot.cancelling)
     publish({ status, initialized: true, pollError: false, busy: false })
     schedule(1000)
@@ -69,13 +71,21 @@ function accept(status: MeshSetupStatus) {
   }
   // An initial status read can contain the last job from a previous webview.
   const tracked = !!task
+  const cancelledLogin =
+    snapshot.cancelling &&
+    status.operation === 'connectSsh' &&
+    status.stage === 'error' &&
+    status.error === '已取消连接。'
   if (task) {
     task.finish(
       status.stage === 'done'
-        ? 'completed'
+        ? status.warning
+          ? 'partial'
+          : 'completed'
         : status.stage === 'idle'
           ? 'unverified'
-          : snapshot.cancelling && status.error === '已取消配对。'
+          : cancelledLogin ||
+              (snapshot.cancelling && status.error === '已取消配对。')
             ? 'cancelled'
             : 'failed',
     )
@@ -85,7 +95,8 @@ function accept(status: MeshSetupStatus) {
   publish({
     ...initial,
     initialized: true,
-    status: tracked && status.stage !== 'idle' ? status : null,
+    status:
+      tracked && status.stage !== 'idle' && !cancelledLogin ? status : null,
   })
   releaseIfIdle()
 }
@@ -117,14 +128,23 @@ export async function runSetup(
   action: SetupAction,
   peerId?: string | null,
   userOrCode?: string | null,
+  recovery?: boolean | null,
+  identity?: string | null,
 ) {
   const decision = action === 'confirm' || action === 'cancel'
   if (snapshot.busy || decision !== !!task) return
   stopPolling()
-  if (!decision) task = beginTask('meshSetup')
+  if (!decision)
+    task = beginTask(action === 'connectSsh' ? 'meshLaunch' : 'meshSetup')
   publish({ busy: true })
   try {
-    const result = await runMeshSetup(action, peerId, userOrCode)
+    const result = await runMeshSetup(
+      action,
+      peerId,
+      userOrCode,
+      recovery,
+      identity,
+    )
     if (result.ok) {
       if (action === 'cancel') publish({ cancelling: true })
       accept(result.value)

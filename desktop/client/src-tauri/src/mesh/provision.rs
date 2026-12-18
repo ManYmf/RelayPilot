@@ -4,15 +4,17 @@ use super::{
     client::{self, MeshDevice},
     exchange::{self, Endpoint, Offer, read_frame, write_frame},
     inspect,
-    setup::{self, Decision, MeshSetupPhase, phase, progress},
+    setup::{self, Decision, MeshOperation, MeshSetupPhase, phase, progress},
     sync_targets,
 };
 use crate::components::paths;
+use crate::utils::retry::{RetryError, RetryPolicy, retry};
 use anyhow::{Context as _, Result, bail, ensure};
 use std::{
     fs,
     io::Write as _,
     net::Ipv4Addr,
+    num::NonZeroUsize,
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -22,7 +24,7 @@ use tokio::{
     net::TcpStream,
     process::Command,
     sync::mpsc::UnboundedReceiver,
-    time::{sleep, timeout},
+    time::timeout,
 };
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
@@ -156,6 +158,8 @@ pub(super) fn ssh_options(creds: &Credentials, ip: &str) -> Result<Vec<String>> 
         "-o".into(),
         "PreferredAuthentications=publickey".into(),
         "-o".into(),
+        "BatchMode=yes".into(),
+        "-o".into(),
         "StrictHostKeyChecking=yes".into(),
         "-o".into(),
         "GlobalKnownHostsFile=none".into(),
@@ -169,7 +173,7 @@ pub(super) fn ssh_options(creds: &Credentials, ip: &str) -> Result<Vec<String>> 
     ])
 }
 
-fn ip(device: &MeshDevice) -> Result<Ipv4Addr> {
+pub(super) fn ip(device: &MeshDevice) -> Result<Ipv4Addr> {
     let ips = device
         .ips
         .iter()
@@ -299,46 +303,75 @@ async fn agree(own: &Offer, signals: &mut UnboundedReceiver<Decision>) -> Result
 
 // A green Tailscale ping is insufficient. Test a real BatchMode public-key
 // login against the exchanged host key, without modifying personal known_hosts.
-async fn verify_login(creds: &Credentials, user: &str) -> Result<()> {
+pub(super) async fn probe_login(creds: &Credentials, user: &str, source: Ipv4Addr) -> Result<bool> {
     ensure!(exchange::valid_account(user), "对端账户无效。");
     let options = ssh_options(creds, &creds.peer_ip)?;
     let challenge = format!("relaypilot-{}", exchange::nonce()?);
     let target = format!("{user}@{}", creds.peer_ip);
-    let attempts = async {
-        loop {
-            let result = timeout(
-                Duration::from_secs(15),
-                system_tool(paths::ssh())?
-                    .args(&options)
-                    .args([
-                        "-n",
-                        "-T",
-                        "-o",
-                        "BatchMode=yes",
-                        "-o",
-                        "ConnectTimeout=5",
-                        &target,
-                        "echo",
-                        &challenge,
-                    ])
-                    .output(),
-            )
-            .await;
-            if let Ok(Ok(out)) = result {
-                if out.status.success()
-                    && String::from_utf8_lossy(&out.stdout)
-                        .lines()
-                        .any(|s| s.trim() == challenge)
-                {
-                    return Ok(());
-                }
-                if String::from_utf8_lossy(&out.stderr).contains("Permission denied") {
-                    bail!("对端拒绝了公钥登录，请检查对端本地账户和 Windows 登录策略。");
-                }
-            }
-            sleep(Duration::from_secs(2)).await;
+    let result = timeout(
+        Duration::from_secs(15),
+        system_tool(paths::ssh())?
+            .args(&options)
+            .args([
+                "-n",
+                "-T",
+                "-b",
+                &source.to_string(),
+                "-o",
+                "ConnectTimeout=5",
+                &target,
+                "echo",
+                &challenge,
+            ])
+            .output(),
+    )
+    .await;
+    let Ok(output) = result else { return Ok(false) };
+    let out = output.context("无法运行 Windows OpenSSH 客户端，请检查组件管理。")?;
+    login_result(out.status.success(), &out.stdout, &out.stderr, &challenge)
+}
+
+fn login_result(success: bool, stdout: &[u8], stderr: &[u8], challenge: &str) -> Result<bool> {
+    if success {
+        ensure!(
+            String::from_utf8_lossy(stdout).lines().any(|s| s.trim() == challenge),
+            "SSH 已返回，但未收到本次验证的随机回显，请检查对方的默认终端。"
+        );
+        return Ok(true);
+    }
+    let error = String::from_utf8_lossy(stderr).to_ascii_lowercase();
+    if error.contains("host key verification failed") || error.contains("remote host identification has changed") {
+        bail!("SSH 主机密钥与配对记录不符，已停止连接。请在两台电脑上核对身份，切勿直接接受新密钥。");
+    }
+    if error.contains("permission denied") || error.contains("load key") || error.contains("bad permissions") {
+        bail!("SSH 公钥认证失败，请核对本机配对密钥和对端 Windows 账户授权。");
+    }
+    if [
+        "connection refused",
+        "timed out",
+        "connection reset",
+        "connection closed",
+        "network is unreachable",
+        "no route to host",
+        "connection aborted",
+    ]
+    .iter()
+    .any(|reason| error.contains(reason))
+    {
+        return Ok(false);
+    }
+    bail!("Windows OpenSSH 未能完成验证，请检查本机 SSH 客户端、配对文件及对方的默认终端。")
+}
+
+async fn verify_login(creds: &Credentials, user: &str, source: Ipv4Addr) -> Result<()> {
+    let policy = RetryPolicy::fixed(NonZeroUsize::MIN.saturating_add(34), Duration::from_secs(2));
+    let attempts = retry(policy, |_| async {
+        match probe_login(creds, user, source).await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(RetryError::Retry(anyhow::anyhow!("对端 SSH 暂未就绪。"))),
+            Err(err) => Err(RetryError::Stop(err)),
         }
-    };
+    });
     timeout(Duration::from_secs(70), attempts)
         .await
         .context("未能验证对端 SSH 登录。请确认两端均完成配置、双向 TCP 22 可达。")?
@@ -349,6 +382,7 @@ async fn pair(
     mut prefs: Preferences,
     node: Endpoint,
     standalone: bool,
+    recovery: bool,
     id: &str,
     mut signals: UnboundedReceiver<Decision>,
 ) -> Result<()> {
@@ -384,22 +418,49 @@ async fn pair(
     worker.request(Request::Commit(remote.key)).await?;
     phase(MeshSetupPhase::Verification, None);
     check(&prefs, &own.node).await?;
-    verify_login(&creds, &remote.node.user).await?;
+    verify_login(&creds, &remote.node.user, own.node.local_ip).await?;
     prefs.username = remote.node.user;
     prefs.credentials = Some(creds);
     prefs.save()?;
-    worker.request(Request::Finish).await?;
+    let binding = if recovery {
+        phase(MeshSetupPhase::Recovery, None);
+        Some(super::quick::binding(&prefs)?)
+    } else {
+        None
+    };
+    let result = worker.request(Request::Finish(binding)).await?;
+    if let Some(message) = result["recoveryError"].as_str() {
+        setup::warn(format!(
+            "配对已完成，本机自动接收未开启。可稍后在虚拟内网重试。{message}"
+        ));
+    }
     Ok(())
 }
 
 pub(super) async fn run(
-    action: &str,
+    action: MeshOperation,
     peer: Option<String>,
     user: Option<String>,
+    standalone: bool,
+    recovery: bool,
     signals: UnboundedReceiver<Decision>,
 ) -> Result<()> {
-    if action == "undo" {
-        Worker::open().await?.request(Request::Undo).await?;
+    if matches!(action, MeshOperation::Undo | MeshOperation::DisableRecovery) {
+        let undo = action == MeshOperation::Undo;
+        let request = if undo { Request::Undo } else { Request::DisableRecovery };
+        let result = Worker::open().await?.request(request).await?;
+        if result["cleanupIncomplete"] == true {
+            setup::warn(
+                "本机 SSH 授权已撤销。自动恢复文件或服务归属异常，未清理的项目和管理记录已保留，请核对后再撤销一次。"
+                    .into(),
+            );
+        }
+        if result["checkUnattended"] == true {
+            setup::warn("已移除自动接收服务，暂时无法确认 Tailscale 无人值守是否恢复，请在原账户中核对。".into());
+        }
+        if !undo {
+            return Ok(());
+        }
         let prefs = Preferences::read()?;
         Preferences::default().save()?;
         if let Some(creds) = prefs.credentials {
@@ -408,10 +469,11 @@ pub(super) async fn run(
         sync_targets(vec![]).await.map_err(|e| anyhow::anyhow!("{e}"))?;
         return Ok(());
     }
-    if action == "start" {
+    if action == MeshOperation::Start {
         Worker::open().await?.request(Request::Start).await?;
         return Ok(());
     }
+    ensure!(action == MeshOperation::Pair, "无效的配对操作。");
     let previous = Preferences::read()?;
     ensure!(
         !setup::managed() && previous.credentials.is_none(),
@@ -425,7 +487,7 @@ pub(super) async fn run(
     let id = exchange::nonce()?;
     phase(MeshSetupPhase::Elevation, None);
     let mut worker = Worker::open().await?;
-    if let Err(err) = pair(&mut worker, prefs, node, action == "pairStandalone", &id, signals).await {
+    if let Err(err) = pair(&mut worker, prefs, node, standalone, recovery, &id, signals).await {
         progress("applying", None);
         phase(MeshSetupPhase::Rollback, None);
         let _ = worker.request(Request::Abort).await;
@@ -450,6 +512,18 @@ pub(super) async fn run(
 mod tests {
     use super::*;
     use tokio::sync::mpsc::unbounded_channel;
+    #[test]
+    fn require_the_current_echo_and_never_retry_identity_failures() -> Result<()> {
+        assert!(login_result(true, b"banner\r\nfresh\r\n", b"", "fresh")?);
+        assert!(login_result(true, b"stale", b"", "fresh").is_err());
+        assert!(login_result(false, b"", b"Host key verification failed.", "fresh").is_err());
+        assert!(login_result(false, b"", b"Permission denied (publickey).", "fresh").is_err());
+        assert!(!login_result(false, b"fresh", b"Connection refused", "fresh")?);
+        assert!(!login_result(false, b"", b"Connection timed out", "fresh")?);
+        assert!(login_result(false, b"", b"Bad configuration option: foo", "fresh").is_err());
+        Ok(())
+    }
+
     #[tokio::test]
     async fn two_confirmations_and_receipts_release_the_listener() -> Result<()> {
         let (mut a, mut b) = tokio::io::duplex(4096);

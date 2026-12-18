@@ -481,9 +481,18 @@ export interface TranslationResources {
           begin: string
           cancel: string
           cancelling: string
+          cancellingLogin: string
+          cancelLogin: string
           confirm: string
           confirming: string
+          connectHint: string
+          connectSsh: string
+          disableHint: string
+          disableRecovery: string
           done: {
+            connectSsh: string
+            disableRecovery: string
+            enableRecovery: string
             managed: string
             pair: string
             start: string
@@ -492,16 +501,19 @@ export interface TranslationResources {
           downloading: string
           downloadPercent: string
           elapsed: string
+          enableHint: string
+          enableRecovery: string
           error: string
           guide: string
+          incomplete: string
           invalidUser: string
           localUser: string
           managed: string
-          managedHint: string
           manual: string
           noPercent: string
           pair: string
           pairHint: string
+          peerOffline: string
           percent: string
           permissions: string
           phase: {
@@ -509,15 +521,28 @@ export interface TranslationResources {
             client: string
             elevation: string
             keys: string
+            network: string
+            opening: string
             preflight: string
+            recovery: string
             rollback: string
             routes: string
             server: string
             standalone: string
             verification: string
+            waitingPeer: string
+            waitingSsh: string
           }
           pollError: string
           preparing: string
+          receive: {
+            attention: string
+            manual: string
+            off: string
+            ready: string
+            unknown: string
+            waiting: string
+          }
           remoteHint: string
           reviewOptions: string
           serverDetected: string
@@ -527,13 +552,13 @@ export interface TranslationResources {
           standaloneHint: string
           start: string
           startHint: string
-          stopped: string
           unavailable: string
           undo: string
           undoHint: string
           userHint: string
           verify: string
           verifyHint: string
+          waitHint: string
           waiting: string
           windowsProgress: string
         }

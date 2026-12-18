@@ -234,20 +234,22 @@ function RemoteActions({
   return (
     <Stack spacing={1} sx={{ mt: 1.5 }}>
       <Box sx={row}>
-        {tools.map(([kind, Icon]) => (
-          <Button
-            key={kind}
-            size="small"
-            startIcon={<Icon />}
-            variant={kind === 'ssh' ? 'contained' : 'outlined'}
-            disabled={
-              !available || busy || (kind !== 'ping' && !snapshot.username)
-            }
-            onClick={() => void run(kind)}
-          >
-            {t(`connections.mesh.${kind}`)}
-          </Button>
-        ))}
+        {tools
+          .filter(([kind]) => kind !== 'ssh' || !snapshot.pairedSsh)
+          .map(([kind, Icon]) => (
+            <Button
+              key={kind}
+              size="small"
+              startIcon={<Icon />}
+              variant={kind === 'ssh' ? 'contained' : 'outlined'}
+              disabled={
+                !available || busy || (kind !== 'ping' && !snapshot.username)
+              }
+              onClick={() => void run(kind)}
+            >
+              {t(`connections.mesh.${kind}`)}
+            </Button>
+          ))}
       </Box>
       {ping && available && (
         <Typography variant="body2" role="status">
@@ -279,7 +281,10 @@ function Peers({
   const { t } = useTranslation()
   const [editing, setEditing] = useState<MeshDevice | null>(null)
   const { peers, peerId } = snapshot
-  const trusted = peers.find((device) => device.id === peerId)
+  const trusted =
+    snapshot.pairedSsh && (stale || snapshot.route !== 'ok')
+      ? undefined
+      : peers.find((device) => device.id === peerId)
   const devices = trusted
     ? [trusted, ...peers.filter((device) => device.id !== peerId)]
     : peers
@@ -299,7 +304,7 @@ function Peers({
           {t('connections.mesh.pairing.guide')}
         </Typography>
       )}
-      {peerId && !trusted && (
+      {peerId && !peers.some((peer) => peer.id === peerId) && (
         <Alert
           sx={{ mt: 1 }}
           severity="warning"
@@ -335,7 +340,7 @@ function Peers({
                 <Typography variant="subtitle2" sx={{ fontWeight: 650 }}>
                   {peer.name}
                 </Typography>
-                {peer.id === peerId && (
+                {peer === trusted && (
                   <Chip
                     size="small"
                     label={t('connections.mesh.trusted')}
@@ -392,7 +397,7 @@ function Peers({
               </Box>
             )}
           </Box>
-          {peer.id === peerId && (
+          {peer === trusted && (
             <RemoteActions
               key={`${peer.id}/${snapshot.ip}/${peer.online}/${snapshot.route}`}
               peer={peer}
@@ -782,11 +787,7 @@ export default function MeshPage() {
                 {t('connections.mesh.pairing.pollError')}
               </Alert>
             )}
-            <ManagedSsh
-              snapshot={data}
-              stale={!!error}
-              request={setup.setRequest}
-            />
+            <ManagedSsh snapshot={data} stale={!!error} setup={setup} />
             {(setup.request || setup.status) && (
               <MeshSetupDialog snapshot={data} stale={!!error} setup={setup} />
             )}

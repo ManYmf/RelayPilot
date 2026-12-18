@@ -16,12 +16,30 @@ pub enum MeshSetupPhase {
     Keys,
     Routes,
     Verification,
+    Network,
+    WaitingPeer,
+    WaitingSsh,
+    Opening,
+    Recovery,
     Rollback,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum MeshOperation {
+    Managed,
+    Pair,
+    Start,
+    Undo,
+    ConnectSsh,
+    EnableRecovery,
+    DisableRecovery,
 }
 
 #[derive(Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MeshSetupStatus {
+    operation: MeshOperation,
     stage: String,
     phase: Option<MeshSetupPhase>,
     percent: Option<u8>,
@@ -30,6 +48,7 @@ pub struct MeshSetupStatus {
     code: Option<String>,
     remote_user: Option<String>,
     error: Option<String>,
+    warning: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +67,7 @@ impl Setup {
     const fn idle() -> Self {
         Self {
             snapshot: MeshSetupStatus {
+                operation: MeshOperation::Managed,
                 stage: String::new(),
                 phase: None,
                 percent: None,
@@ -56,6 +76,7 @@ impl Setup {
                 code: None,
                 remote_user: None,
                 error: None,
+                warning: None,
             },
             started: None,
             channel: None,
@@ -85,7 +106,14 @@ impl Setup {
             {
                 Decision::Confirm
             }
-            "cancel" if matches!(status.stage.as_str(), "waiting" | "verify" | "confirming") => Decision::Cancel,
+            "cancel"
+                if matches!(
+                    status.stage.as_str(),
+                    "waiting" | "verify" | "confirming" | "connecting"
+                ) =>
+            {
+                Decision::Cancel
+            }
             _ => return Err("配对请求已过期，请重新核对两台设备上的号码。".into()),
         };
         self.channel
@@ -112,6 +140,11 @@ pub(super) fn phase(phase: MeshSetupPhase, percent: Option<u8>) {
     if job.channel.is_some() {
         job.set_phase(Some(phase), percent);
     }
+}
+
+#[cfg(windows)]
+pub(super) fn warn(message: String) {
+    JOB.lock().snapshot.warning = Some(message);
 }
 
 #[cfg(windows)]
@@ -150,7 +183,17 @@ pub(super) fn managed() -> bool {
 }
 
 pub(super) fn local_user() -> String {
-    std::env::var("USERNAME").unwrap_or_default().to_ascii_lowercase()
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::WindowsProgramming::GetUserNameW;
+        let mut name = [0u16; 257];
+        let mut size = name.len() as u32;
+        // SAFETY: size describes the writable buffer, including the trailing NUL.
+        if unsafe { GetUserNameW(name.as_mut_ptr(), &mut size) } != 0 && size > 0 {
+            return String::from_utf16_lossy(&name[..size as usize - 1]).to_ascii_lowercase();
+        }
+    }
+    String::new()
 }
 
 #[cfg(windows)]
@@ -170,7 +213,13 @@ pub(super) async fn install() -> Result<(), String> {
     Err("需要 Windows 10/11 x64。".into())
 }
 
-pub(super) async fn command(action: &str, id: Option<String>, user: Option<String>) -> Result<MeshSetupStatus, String> {
+pub(super) async fn command(
+    action: &str,
+    id: Option<String>,
+    user: Option<String>,
+    recovery: bool,
+    identity: Option<String>,
+) -> Result<MeshSetupStatus, String> {
     if matches!(action, "status" | "confirm" | "cancel") {
         let mut job = JOB.lock();
         if action != "status" {
@@ -186,14 +235,34 @@ pub(super) async fn command(action: &str, id: Option<String>, user: Option<Strin
         return Err("需要 Windows 10/11 x64。".into());
     }
     let _operation = OPERATION.lock().await;
-    match action {
-        "pair" | "pairStandalone" if id.as_deref().is_some_and(|s| !s.is_empty()) && user.is_some() => {}
-        "start" | "undo" if id.is_none() && user.is_none() => {}
+    let selected = id.as_deref().is_some_and(|s| !s.is_empty());
+    let local = id.is_none() && user.is_none() && !recovery && identity.is_none();
+    let operation = match action {
+        "pair" | "pairStandalone" if selected && user.is_some() && identity.is_none() => MeshOperation::Pair,
+        "start" if local => MeshOperation::Start,
+        "undo" if local => MeshOperation::Undo,
+        "enableRecovery" if selected && user.is_none() && !recovery && identity.is_some() => {
+            MeshOperation::EnableRecovery
+        }
+        "disableRecovery" if local => MeshOperation::DisableRecovery,
+        "connectSsh" if selected && user.is_none() && !recovery && identity.is_some() => MeshOperation::ConnectSsh,
         _ => return Err("无效的 SSH 配置请求。".into()),
+    };
+    if let Some(binding) = &identity {
+        let prefs = super::Preferences::read().map_err(|err| err.to_string())?;
+        if binding.is_empty() || *binding != prefs.identity() || id != prefs.peer_id || prefs.credentials.is_none() {
+            return Err("SSH 配对或账户已变化，请刷新后核对设备。".into());
+        }
     }
     let (tx, rx) = mpsc::unbounded_channel();
     let snapshot = MeshSetupStatus {
-        stage: if id.is_some() { "preparing" } else { "applying" }.into(),
+        operation,
+        stage: match operation {
+            MeshOperation::ConnectSsh => "connecting",
+            MeshOperation::Pair => "preparing",
+            _ => "applying",
+        }
+        .into(),
         phase: id.as_ref().map(|_| MeshSetupPhase::Preflight),
         percent: None,
         elapsed_secs: 0,
@@ -201,6 +270,7 @@ pub(super) async fn command(action: &str, id: Option<String>, user: Option<Strin
         code: None,
         remote_user: None,
         error: None,
+        warning: None,
     };
     {
         let mut job = JOB.lock();
@@ -214,13 +284,17 @@ pub(super) async fn command(action: &str, id: Option<String>, user: Option<Strin
         };
     }
     super::reset_display(None);
-    let operation = action.to_owned();
+    let standalone = action == "pairStandalone";
     tokio::spawn(async move {
         #[cfg(windows)]
-        let result = super::provision::run(&operation, id, user, rx).await;
+        let result = match operation {
+            MeshOperation::ConnectSsh => super::quick::connect(identity.as_deref().unwrap_or_default(), rx).await,
+            MeshOperation::EnableRecovery => super::quick::enable(identity.as_deref().unwrap_or_default(), rx).await,
+            _ => super::provision::run(operation, id, user, standalone, recovery, rx).await,
+        };
         #[cfg(not(windows))]
         let result: anyhow::Result<()> = {
-            let _ = (operation, id, user, rx);
+            let _ = (operation, id, user, standalone, identity, rx);
             Err(anyhow::anyhow!("Windows only"))
         };
         let mut job = JOB.lock();

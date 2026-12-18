@@ -10,11 +10,15 @@ fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
     let dir = PathBuf::from(args.next().context("supply the release directory")?);
     let (mut channel, mut online) = (false, false);
+    let mut from = None;
     for arg in args {
         match arg.to_str() {
             Some("--channel") => channel = true,
             Some("--online") => online = true,
-            _ => anyhow::bail!("expected --channel or --online"),
+            Some(value) if value.starts_with("--from=") && from.is_none() => {
+                from = Some(value["--from=".len()..].parse()?);
+            }
+            _ => anyhow::bail!("expected --channel, --online or --from=X.Y.Z"),
         }
     }
     let manifest: Value = serde_json::from_slice(&fs::read(dir.join("latest.json"))?)?;
@@ -23,6 +27,12 @@ fn main() -> Result<()> {
     ensure!(channel || version == env!("CARGO_PKG_VERSION"), "wrong build version");
     let config: Value = serde_json::from_str(include_str!("../tauri.windows.conf.json"))?;
     let mut context = mock_context(noop_assets());
+    // The test context defaults to 0.1.0. Use a real source version to exercise
+    // the updater's own eligibility check without launching an old installation.
+    if let Some(version) = from {
+        context.package_info_mut().version = version;
+    }
+    let installed = context.package_info().version.clone();
     context
         .config_mut()
         .plugins
@@ -57,6 +67,6 @@ fn main() -> Result<()> {
         })?;
         println!("Public update endpoint and download verified");
     }
-    println!("Verified v{version}, rejected modified installer and substituted version");
+    println!("Verified {installed} -> v{version}, rejected modified installer and substituted version");
     Ok(())
 }

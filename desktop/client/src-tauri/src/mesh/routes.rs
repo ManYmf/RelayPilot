@@ -9,6 +9,7 @@ use std::collections::HashMap;
 pub(super) struct Observation {
     pub campus: crate::network::CampusRoute,
     pub ssh: String,
+    pub recovery: String,
     pub paths: HashMap<String, String>,
     pub prefixes: Vec<String>,
     pub verified: bool,

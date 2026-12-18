@@ -7,7 +7,7 @@ Run these commands in PowerShell 7 from the repository's `desktop` directory. Pr
 .\build\package.ps1
 ```
 
-Pass `-SevenZip "C:\path\to\7z.exe"` to setup when 7-Zip is outside PATH and the usual install location. Setup verifies the input archive hashes before use. It provisions Node 26.13.0, pnpm 12.16.1, Rust 1.99.1 and NSIS 3.13 within `.buildcache`. It reads the upstream installer as an archive. Package builds the optional private service helpers first, builds the TypeScript frontend and Rust application from the local fork, and then invokes the stock Tauri NSIS template with RelayPilot's installer hooks. The release build uses 16 codegen units, optimization level 2, no LTO, and no Rust debug information. An unsigned Windows installer is written to `.buildcache\target\release\bundle\nsis\RelayPilot_3.1.0_x64-setup.exe`.
+Pass `-SevenZip "C:\path\to\7z.exe"` to setup when 7-Zip is outside PATH and the usual install location. Setup verifies the input archive hashes before use. It provisions Node 26.13.0, pnpm 12.16.1, Rust 1.99.1 and NSIS 3.13 within `.buildcache`. It reads the upstream installer as an archive. Package builds the optional private service helpers first, builds the TypeScript frontend and Rust application from the local fork, and then invokes the pinned Tauri NSIS template with RelayPilot's launch and upgrade hooks. The release build uses 16 codegen units, optimization level 2, no LTO, and no Rust debug information. An unsigned Windows installer is written to `.buildcache\target\release\bundle\nsis\RelayPilot_3.1.1_x64-setup.exe`.
 
 Ordinary builds stay local. To publish the verified installer and preserve the signed update channel, see [Publish a Windows release](#publish-a-windows-release).
 
@@ -72,6 +72,20 @@ Run the isolated test copy with `--ignored --exact components::windows::verify_n
 
 The other optional tests are `components::tests::inspect_local_windows` and `components::updates::tests::check_public_feeds`. They read the local inventory and request Tailscale, Microsoft and NJU release information. The Rust suite exercises the local named pipe, cancellation, key exchange and throwaway keys in the isolated temporary directory. The MSI integrity test can optionally check a downloaded official package using -Package on test-mesh-install.ps1.
 
+### One-click installation and signed upgrades
+
+Setup downloads the Tauri CLI 2.12.3 Windows installer template. Packaging verifies its SHA-256 before attaching three installer macros. An argument-free launch keeps the existing install directory, checks for downgrades, asks before closing an active client and starts the client as the user after installation. `/WIZARD` keeps the interactive pages. The updater supplies its own arguments and controls the restart.
+
+To test an older version that shares the same updater configuration, pass `--from=3.1.0` to `verify-update.exe <signed-release-directory>`. The verifier checks the update's eligibility, signature, installer and version without installing anything. Append `--online` to check the public feed and download.
+
+### Windows SSH recovery in 3.1.1
+
+Use `build/package.ps1 -Offline` with a prepared Windows toolchain. The script first builds the workspace package `relaypilot-mesh-recovery` and stages its executable under the ignored sidecar directory. Tauri's `mesh-recovery` feature embeds that executable in the desktop binary. The administrator worker uses only the embedded copy. Development builds without that feature can pair and connect but cannot enable automatic reception. `build/verify-package.ps1 -Installer <path>` extracts the bundle and checks that the desktop binary contains the exact recovery executable built for this package.
+
+The installer does not register an SSH service. After explicit approval the Windows worker records the existing Tailscale unattended setting, enables it if needed and registers `RelayPilotMeshRecovery`. It leaves the managed `sshd` service on manual startup so that the same identity, route, file and firewall checks run before each recovery. The service uses a fixed operation and has no network listener or external command channel. Disable recovery before replacing the helper with a newer build. A full uninstall asks the user to turn it off or revoke the local grant first.
+
+Run `build/test-mesh.ps1` for isolated Windows checks. The managed SSH fixture exercises an offline peer, a changed profile, installation failures and revocation. A separate acceptance check needs two enrolled Windows PCs on different networks. Restart the receiving PC, leave the desktop client closed and use one-click SSH on the other PC. Repeat in reverse. Check that disabling recovery preserves the pairing, then revoke the grant on each PC and check that the scoped SSH listener and recovery service are gone.
+
 ### Optional OpenSSH server
 
 Pairing uses the Windows OpenSSH capability by default. A user can opt into the independent [Microsoft Win32-OpenSSH 10.4.0.0p1 Preview](https://github.com/PowerShell/Win32-OpenSSH/releases/tag/10.4.0.0p1-Preview) server on a machine without an existing SSH service. This preview is for testing. It still requires the Windows OpenSSH client. The application downloads the archive on first use and never runs its installation scripts. Windows Update does not service this private copy.
@@ -91,7 +105,7 @@ Run as a normal user:
 ```powershell
 .\build\setup.ps1 -Offline -SevenZip 'C:\Program Files\7-Zip\7z.exe'
 .\build\package.ps1 -Offline
-.\build\verify-package.ps1 -Installer '.\.buildcache\target\release\bundle\nsis\RelayPilot_3.1.0_x64-setup.exe'
+.\build\verify-package.ps1 -Installer '.\.buildcache\target\release\bundle\nsis\RelayPilot_3.1.1_x64-setup.exe'
 ```
 
 Setup reports the missing filename if a required archive was not copied. This mode builds a new executable from source. The source archive intentionally excludes the multi-gigabyte caches and Windows SDK. For air-gapped end-user installations, preinstall the Microsoft WebView2 Evergreen runtime using Microsoft's standalone installer. The small bootstrapper embedded in the RelayPilot installer requires a network connection on machines missing WebView2.

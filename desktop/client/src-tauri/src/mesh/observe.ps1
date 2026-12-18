@@ -23,10 +23,13 @@ foreach ($address in ($env:RELAY_MESH_REMOTE -split ',' | Where-Object { $_ })) 
 }
 $service = Get-Service -Name sshd -ErrorAction SilentlyContinue
 $sshState = if (!$service) { 'missing' } elseif ($service.Status -eq 'Running') { 'running' } else { 'stopped' }
+$helper = Get-Service -Name RelayPilotMeshRecovery -ErrorAction SilentlyContinue
+$recovery = if (!$helper) { 'off' } elseif ($helper.Status -eq 'Running') { 'running' } else { 'stopped' }
 @{
     paths = $paths
     campus = $campusState
     prefixes = $prefixes
     ssh = $sshState
+    recovery = $recovery
     verified = ($verified.Count -gt 0)
 } | ConvertTo-Json -Depth 4 -Compress

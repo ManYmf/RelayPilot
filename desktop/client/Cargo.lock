@@ -1081,7 +1081,7 @@ checksum = "c8d4a3bb8b1e0c1050499d1815f5ab16d04f0959b233085fb31653fbfc9d98f9"
 
 [[package]]
 name = "clash-verge"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -5745,6 +5745,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32eef8b209c3c1c15dbad02c1f30f9539f00dc7253e0cbcdaae442a50a09d7c1"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "relaypilot-mesh-recovery"
+version = "1.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "windows-service",
+ "winreg 0.56.0",
 ]
 
 [[package]]

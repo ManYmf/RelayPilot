@@ -29,6 +29,7 @@ function Get-NetIPAddress($InterfaceIndex, $AddressState) {
     [pscustomobject]@{ IPAddress = $env:RELAY_MESH_LOCAL; InterfaceIndex = 12 }
 }
 function Get-Service($Name) {
+    if ($Name -eq 'RelayPilotMeshRecovery') { return [pscustomobject]@{ Status='Stopped' } }
     $script:sshReads++
     [pscustomobject]@{ Status = 'Running' }
 }
@@ -40,7 +41,7 @@ if ((& $route | ConvertFrom-Json) -ne 'connected' -or (& $campus | ConvertFrom-J
 }
 $sample = & $mesh | ConvertFrom-Json
 if (!$sample.verified -or $sample.campus -ne 'connected' -or $sample.paths.'100.64.0.6' -ne 'ok' -or
-    $sample.ssh -ne 'running' -or $sample.prefixes -notcontains '10.1.0.0/16' -or $script:sshReads -ne 1) {
+    $sample.ssh -ne 'running' -or $sample.recovery -ne 'stopped' -or $sample.prefixes -notcontains '10.1.0.0/16' -or $script:sshReads -ne 1) {
     throw 'Mesh inspection lost a verified route or a protected prefix'
 }
 $campusIndex = 3

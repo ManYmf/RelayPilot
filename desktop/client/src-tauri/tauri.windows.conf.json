@@ -15,6 +15,7 @@
         "silent": true
       },
       "nsis": {
+        "template": "../../.buildcache/relaypilot-installer.nsi",
         "displayLanguageSelector": false,
         "installerIcon": "icons/icon.ico",
         "languages": [

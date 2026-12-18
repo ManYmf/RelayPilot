@@ -15,6 +15,8 @@ vi.mock('@/services/query-client', () => ({ revalidateQuery: vi.fn() }))
 
 function status(stage: string, error: string | null = null): MeshSetupStatus {
   return {
+    operation: 'pair',
+    warning: null,
     stage,
     phase: null,
     percent: null,
@@ -91,5 +93,29 @@ it('does not poll indefinitely after losing contact with an unattended job', asy
   await vi.advanceTimersByTimeAsync(30000)
   expect(getMeshSetup).toHaveBeenCalledTimes(3)
   expect(getTasks()[0].status).toBe('unverified')
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('tracks a single cancellable SSH launch without exposing the peer or opening a pairing confirmation', async () => {
+  const waiting = {
+    ...status('connecting'),
+    operation: 'connectSsh' as const,
+    phase: 'waitingPeer' as const,
+    code: null,
+  }
+  vi.mocked(runMeshSetup).mockResolvedValue({ ok: true, value: waiting })
+  vi.mocked(getMeshSetup).mockResolvedValueOnce({
+    ...waiting,
+    stage: 'error',
+    error: '已取消连接。',
+  })
+  await runSetup('connectSsh', 'private peer', null, null, 'private binding')
+  await runSetup('connectSsh', 'private peer', null, null, 'private binding')
+  expect(runMeshSetup).toHaveBeenCalledTimes(1)
+  expect(getTasks()).toMatchObject([{ kind: 'meshLaunch', status: 'running' }])
+  expect(JSON.stringify(getTasks())).not.toContain('private')
+  await runSetup('cancel')
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(getTasks()).toMatchObject([{ status: 'cancelled' }])
   expect(vi.getTimerCount()).toBe(0)
 })

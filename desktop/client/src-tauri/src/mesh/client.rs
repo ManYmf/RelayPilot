@@ -29,6 +29,9 @@ pub struct Status {
     pub peers: Vec<MeshDevice>,
     pub exit_node: bool,
     pub needs_isolation: bool,
+    pub unattended: bool,
+    #[serde(skip)]
+    pub node_id: Option<String>,
     #[serde(skip)]
     pub scope: String,
     pub warning: Option<String>,
@@ -90,6 +93,10 @@ fn parse_status(raw: &Value) -> Result<Status, String> {
     };
     let mut status = Status {
         state: state.into(),
+        node_id: raw["Self"]["ID"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned),
         local: device(&raw["Self"], state == "running"),
         exit_node: !raw["ExitNodeStatus"].is_null(),
         ..Status::default()
@@ -145,18 +152,27 @@ pub async fn status() -> Result<Status, String> {
         serde_json::from_slice(&run(&exe, &["status", "--json"], 5).await?).map_err(|_| "Invalid Tailscale status")?;
     let mut status = parse_status(&raw)?;
     if matches!(status.state.as_str(), "running" | "stopped") {
-        let checked = run(&exe, &["debug", "prefs"], 5)
-            .await
-            .and_then(|output| {
-                let prefs = read_preferences(&output)?;
-                status.needs_isolation = prefs.needs_isolation();
-                prefs.checked_controller()
-            })
-            .and_then(|url| identity_scope(&raw, &url));
+        let checked = async {
+            let prefs = read_preferences(&run(&exe, &["debug", "prefs"], 5).await?)?;
+            status.needs_isolation = prefs.needs_isolation();
+            status.unattended = prefs.unattended;
+            if status.state == "stopped" {
+                let profiles = if raw["CurrentTailnet"]["Name"].as_str().is_none_or(str::is_empty) {
+                    let bytes = run(&exe, &["switch", "--list", "--json"], 5).await?;
+                    serde_json::from_slice(&bytes).map_err(|_| "Cannot read the selected Tailscale profile")?
+                } else {
+                    Value::Null
+                };
+                let (id, account, network) = stopped_identity(&raw, &prefs, &profiles)?;
+                status.node_id = Some(id);
+                return scope_for(account, &network, &prefs.checked_controller()?);
+            }
+            identity_scope(&raw, &prefs.checked_controller()?)
+        }
+        .await;
         match checked {
             Ok(scope) => status.scope = scope,
-            Err(message) if status.state == "running" => status.warning = Some(message),
-            Err(_) => {}
+            Err(message) => status.warning = Some(message),
         }
     }
     Ok(status)
@@ -165,6 +181,10 @@ pub async fn status() -> Result<Status, String> {
 fn identity_scope(status: &Value, controller: &str) -> Result<String, String> {
     let account = status["Self"]["UserID"].as_u64();
     let network = status["CurrentTailnet"]["Name"].as_str().unwrap_or_default();
+    scope_for(account, network, controller)
+}
+
+fn scope_for(account: Option<u64>, network: &str, controller: &str) -> Result<String, String> {
     let controller = controller.trim_end_matches('/');
     if controller.is_empty() || (account.is_none() && network.is_empty()) {
         return Err("Cannot verify the controller and account. Pairing is unavailable.".into());
@@ -257,6 +277,10 @@ async fn login(exe: &Path, server: Option<&str>) -> Result<(), String> {
 
 #[derive(Deserialize)]
 struct Preferences {
+    #[serde(rename = "Config", default)]
+    profile: Option<StoredProfile>,
+    #[serde(rename = "ForceDaemon", default)]
+    unattended: bool,
     #[serde(rename = "ControlURL")]
     controller: String,
     #[serde(rename = "RouteAll")]
@@ -271,6 +295,58 @@ struct Preferences {
     auto_exit: String,
     #[serde(rename = "AdvertiseRoutes")]
     advertised: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+struct StoredProfile {
+    #[serde(rename = "NodeID", default)]
+    node: String,
+    #[serde(rename = "UserProfile")]
+    user: Option<StoredUser>,
+}
+
+#[derive(Deserialize)]
+struct StoredUser {
+    #[serde(rename = "ID")]
+    id: Option<u64>,
+}
+
+// A stopped Windows client may omit Self and all of its IPs. Cross-check any
+// remaining identity fields with the selected profile before requesting "up".
+fn stopped_identity(
+    raw: &Value,
+    prefs: &Preferences,
+    profiles: &Value,
+) -> Result<(String, Option<u64>, String), String> {
+    let unknown = "无法核验已断开的 Tailscale 账户，请先在虚拟内网连接原账户。";
+    let node = raw["Self"]["ID"].as_str().filter(|s| !s.is_empty());
+    let account = raw["Self"]["UserID"].as_u64().filter(|id| *id != 0);
+    let stored = prefs.profile.as_ref();
+    let saved_id = stored.map(|p| p.node.as_str()).filter(|s| !s.is_empty());
+    let saved_user = stored.and_then(|p| p.user.as_ref()?.id).filter(|id| *id != 0);
+    if node.zip(saved_id).is_some_and(|(a, b)| a != b) || account.zip(saved_user).is_some_and(|(a, b)| a != b) {
+        return Err(unknown.into());
+    }
+    let network = match raw["CurrentTailnet"]["Name"].as_str().filter(|s| !s.is_empty()) {
+        Some(name) => name,
+        None => {
+            let mut selected = profiles
+                .as_array()
+                .ok_or(unknown)?
+                .iter()
+                .filter(|p| p["selected"] == true);
+            let name = selected.next().and_then(|p| p["tailnet"].as_str()).ok_or(unknown)?;
+            if selected.next().is_some() {
+                return Err(unknown.into());
+            }
+            name
+        }
+    };
+    Ok((
+        node.or(saved_id).ok_or(unknown)?.into(),
+        account.or(saved_user),
+        network.into(),
+    ))
 }
 
 fn read_preferences(bytes: &[u8]) -> Result<Preferences, String> {
@@ -299,6 +375,22 @@ impl Preferences {
 
 fn check_preferences(bytes: &[u8]) -> Result<String, String> {
     read_preferences(bytes)?.checked_controller()
+}
+
+pub(super) async fn connect_paired(scope: &str, node_id: &str) -> Result<(), String> {
+    let snapshot = status().await?;
+    if snapshot.scope != scope
+        || snapshot.node_id.as_deref() != Some(node_id)
+        || snapshot.exit_node
+        || snapshot.needs_isolation
+        || !matches!(snapshot.state.as_str(), "running" | "stopped")
+    {
+        return Err("当前 Tailscale 账户或设备已变化，请核对后再连接。".into());
+    }
+    if snapshot.state == "stopped" {
+        run(&tailscale()?, &["up"], 20).await?;
+    }
+    Ok(())
 }
 
 pub async fn control(action: &str, server: Option<&str>) -> Result<(), String> {
@@ -440,6 +532,7 @@ fn launch_session(
     user: &str,
     credentials: Option<super::Credentials>,
     folder: Option<&str>,
+    source: Option<std::net::Ipv4Addr>,
 ) -> Result<(), String> {
     use std::{os::windows::process::CommandExt as _, process::Command as StdCommand};
     use windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
@@ -492,6 +585,9 @@ fn launch_session(
     };
     if let Some(ref creds) = credentials {
         cmd.args(super::provision::ssh_options(creds, &ip.to_string()).map_err(|e| e.to_string())?);
+        if let Some(bind) = source {
+            cmd.arg("-o").arg(format!("BindAddress={bind}"));
+        }
     } else if let Some(identity) = dirs::home_dir()
         .map(|p| p.join(r".ssh\relaypilot"))
         .filter(|p| p.is_file())
@@ -522,6 +618,7 @@ pub(super) async fn launch(
     username: &str,
     credentials: Option<super::Credentials>,
     folder: Option<String>,
+    source: Option<std::net::Ipv4Addr>,
 ) -> Result<(), String> {
     let ip = mesh_ip(ip).ok_or("Invalid mesh IP")?;
     if kind != "rdp" && !valid_username(username) {
@@ -531,13 +628,13 @@ pub(super) async fn launch(
     {
         let kind = kind.to_owned();
         let user = username.to_owned();
-        tokio::task::spawn_blocking(move || launch_session(&kind, ip, &user, credentials, folder.as_deref()))
+        tokio::task::spawn_blocking(move || launch_session(&kind, ip, &user, credentials, folder.as_deref(), source))
             .await
             .map_err(|_| "Unable to launch the remote application")?
     }
     #[cfg(not(windows))]
     {
-        let _ = (kind, ip, credentials, folder);
+        let _ = (kind, ip, credentials, folder, source);
         Err("RelayPilot mesh requires Windows".into())
     }
 }
@@ -575,6 +672,31 @@ mod tests {
         ] {
             assert!(project_folder(path).is_err(), "{path:?}");
         }
+    }
+
+    #[test]
+    fn stopped_client_uses_only_the_selected_profile_without_ip_addresses() -> Result<(), String> {
+        let prefs = super::read_preferences(
+            &serde_json::to_vec(&json!({
+                "ControlURL": "https://control.example/", "RouteAll": false, "CorpDNS": false,
+                "ExitNodeID": "", "ExitNodeIP": "", "ForceDaemon": true,
+                "Config": {"NodeID":"saved", "UserProfile":{"ID":7}}
+            }))
+            .map_err(|e| e.to_string())?,
+        )?;
+        assert!(prefs.unattended);
+        let profiles = json!([{"selected":false,"tailnet":"other"}, {"selected":true,"tailnet":"lab.example"}]);
+        let stopped = json!({"BackendState":"Stopped","Self":null});
+        let (id, account, network) = super::stopped_identity(&stopped, &prefs, &profiles)?;
+        assert_eq!(id, "saved");
+        assert_eq!(
+            super::scope_for(account, &network, &prefs.controller)?,
+            "6312eb616feb99d9ad9b26375dda17b6247d2f2338292ba924646bdbc991e32a"
+        );
+        assert!(super::stopped_identity(&stopped, &prefs, &json!([])).is_err());
+        assert!(super::stopped_identity(&json!({"Self":{"ID":"other"}}), &prefs, &profiles).is_err());
+        assert!(super::stopped_identity(&json!({"Self":{"UserID":8}}), &prefs, &profiles).is_err());
+        Ok(())
     }
 
     #[test]
