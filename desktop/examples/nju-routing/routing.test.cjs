@@ -47,6 +47,23 @@ test("campus, domestic and international decisions are ordered and repeatable", 
     "GEOSITE,geolocation-!cn,World 🌍", "GEOIP,CN,DIRECT", "MATCH,World 🌍"];
   const indices = order.map(rule => r.indexOf(rule));
   assert.ok(indices.every((i,n) => i >= 0 && (!n || i > indices[n-1])));
+  const vpnIdx = r.indexOf("DOMAIN,vpn.nju.edu.cn,DIRECT");
+  const campusIdx = r.indexOf("DOMAIN-SUFFIX,nju.edu.cn,校园优先");
+  const mailRules = [
+    "DOMAIN,mail.nju.edu.cn,DIRECT",
+    "DOMAIN,imap.nju.edu.cn,DIRECT",
+    "DOMAIN,smtp.nju.edu.cn,DIRECT",
+    "DOMAIN,pop.nju.edu.cn,DIRECT",
+    "DOMAIN,mail.smail.nju.edu.cn,DIRECT",
+    "DOMAIN,imap.smail.nju.edu.cn,DIRECT",
+    "DOMAIN,smtp.smail.nju.edu.cn,DIRECT",
+    "DOMAIN,pop.smail.nju.edu.cn,DIRECT"
+  ];
+  assert.ok(vpnIdx >= 0 && campusIdx > vpnIdx);
+  for (const mr of mailRules) {
+    const idx = r.indexOf(mr);
+    assert.ok(idx > vpnIdx && idx < campusIdx, `${mr} must be between vpn and nju.edu.cn`);
+  }
   assert.ok(result["rule-providers"]["NJU-Library"].payload.includes("+.ieeexplore.ieee.org"));
   assert.deepEqual(result["proxy-groups"].at(-1).proxies, ["aTrust 本机接管","DIRECT"]);
   assert.equal(result.dns["enhanced-mode"], "redir-host");
