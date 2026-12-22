@@ -6,12 +6,10 @@ import {
   unfixedProxy,
 } from 'tauri-plugin-mihomo-api'
 
-import {
-  useForgetSelection,
-  useRecordSelection,
-} from '@/hooks/use-record-selection'
+import { useProfiles } from '@/hooks/use-profiles'
+import { useForgetSelection } from '@/hooks/use-record-selection'
 import { useVerge } from '@/hooks/use-verge'
-import { syncTrayProxySelection } from '@/services/cmds'
+import { selectRelayGroupNode, syncTrayProxySelection } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { debugLog } from '@/utils/debug'
 
@@ -45,12 +43,32 @@ interface ProxyChangeRequest {
   fixed?: string
 }
 
+export function useSelectGroupNode() {
+  const { current } = useProfiles()
+  const uid = current?.uid
+  return useCallback(
+    async (group: string, node: string, onSelected?: () => void) => {
+      const result = await mutate(
+        async () => {
+          if (uid) await selectRelayGroupNode(uid, group, node)
+          else await selectNodeForGroup(group, node)
+        },
+        { id: `select-proxy-node:${group}`, errorNotice: false },
+      )
+      if (!result.ok) return false
+      onSelected?.()
+      return true
+    },
+    [uid],
+  )
+}
+
 // 代理选择 Hook
 export const useProxySelection = (options: ProxySelectionOptions = {}) => {
-  const recordSelection = useRecordSelection()
+  const selectGroupNode = useSelectGroupNode()
   const forgetSelection = useForgetSelection()
   const { verge } = useVerge()
-  const pendingRequestRef = useRef<ProxyChangeRequest | null>(null)
+  const pendingRequestRef = useRef<(() => Promise<void>) | null>(null)
   const isProcessingRef = useRef(false)
 
   const { onSuccess, onError, enableConnectionCleanup = true } = options
@@ -78,21 +96,21 @@ export const useProxySelection = (options: ProxySelectionOptions = {}) => {
       }
 
       try {
-        const result = await mutate(
-          () =>
-            isFixedProxy
-              ? unfixedProxy(groupName)
-              : selectNodeForGroup(groupName, proxyName),
-          { id: `select-proxy-node:${groupName}`, errorNotice: false },
-        )
-        if (!result.ok) return
-        onSuccess?.()
-        syncTraySelection()
+        const selected = () => {
+          onSuccess?.()
+          syncTraySelection()
+        }
         if (isFixedProxy) {
+          const result = await mutate(() => unfixedProxy(groupName), {
+            id: `select-proxy-node:${groupName}`,
+            errorNotice: false,
+          })
+          if (!result.ok) return
+          selected()
           await forgetSelection(groupName)
           debugLog(`[ProxySelection] 代理和状态同步完成: ${groupName}`)
         } else {
-          await recordSelection(groupName, proxyName)
+          if (!(await selectGroupNode(groupName, proxyName, selected))) return
           debugLog(
             `[ProxySelection] 代理和状态同步完成: ${groupName} -> ${proxyName}`,
           )
@@ -115,7 +133,7 @@ export const useProxySelection = (options: ProxySelectionOptions = {}) => {
       enableConnectionCleanup,
       onError,
       onSuccess,
-      recordSelection,
+      selectGroupNode,
       syncTraySelection,
     ],
   )
@@ -128,7 +146,7 @@ export const useProxySelection = (options: ProxySelectionOptions = {}) => {
       while (pendingRequestRef.current) {
         const request = pendingRequestRef.current
         pendingRequestRef.current = null
-        await executeChange(request)
+        await request()
       }
     } finally {
       isProcessingRef.current = false
@@ -136,7 +154,7 @@ export const useProxySelection = (options: ProxySelectionOptions = {}) => {
         void flushChangeQueue()
       }
     }
-  }, [executeChange])
+  }, [])
 
   const changeProxy = useCallback(
     (
@@ -145,15 +163,12 @@ export const useProxySelection = (options: ProxySelectionOptions = {}) => {
       previousProxy?: string,
       fixed?: string,
     ) => {
-      pendingRequestRef.current = {
-        groupName,
-        proxyName,
-        previousProxy,
-        fixed,
-      }
+      // A previous render may still be draining the queue after a profile switch.
+      pendingRequestRef.current = () =>
+        executeChange({ groupName, proxyName, previousProxy, fixed })
       void flushChangeQueue()
     },
-    [flushChangeQueue],
+    [executeChange, flushChangeQueue],
   )
 
   const handleSelectChange = useCallback(

@@ -24,6 +24,9 @@ pub async fn patch_verge_config(payload: IVerge) -> CmdResult {
     if payload.relay_visual_rules.is_some() {
         return Err("Save routing rules from the active profile editor.".into());
     }
+    if payload.relay_tun_scopes.is_some() {
+        return Err("Save the TUN scope from the active profile editor.".into());
+    }
     let operation = system_proxy_operation(&payload);
     let result = match operation {
         Some(operation) => notification::asking_for(operation, Box::pin(feat::patch_verge(&payload, false))).await,

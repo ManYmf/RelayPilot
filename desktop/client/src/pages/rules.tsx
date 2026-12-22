@@ -11,9 +11,11 @@ import {
   type VirtualListHandle,
 } from '@/components/base'
 import { ScrollTopButton } from '@/components/layout/scroll-top-button'
+import { ProfileTunScopePanel } from '@/components/rule/profile-tun-scope'
 import { ProviderButton } from '@/components/rule/provider-button'
 import RuleItem from '@/components/rule/rule-item'
 import { VisualRoutes } from '@/components/rule/visual-routes'
+import { useNetworkCopy } from '@/hooks/use-network-copy'
 import { useVerge } from '@/hooks/use-verge'
 import { useVisibility } from '@/hooks/use-visibility'
 import { useAppRefreshers, useRulesData } from '@/providers/app-data-context'
@@ -21,6 +23,7 @@ import { showNotice } from '@/services/notice-service'
 
 const RulesPage = () => {
   const { t } = useTranslation()
+  const copy = useNetworkCopy()
   const [tab, setTab] = useState(0)
   const { rules = [] } = useRulesData()
   const { refreshRules, refreshRuleProviders } = useAppRefreshers()
@@ -81,6 +84,7 @@ const RulesPage = () => {
       >
         <Tab label={t('center.routing.custom')} />
         <Tab label={t('center.routing.runtime')} />
+        <Tab label={copy('TUN 接管范围', 'TUN scope')} />
       </Tabs>
       <Box
         sx={{
@@ -93,6 +97,11 @@ const RulesPage = () => {
       >
         <VisualRoutes />
       </Box>
+      {tab === 2 && (
+        <Box sx={{ p: 1.5, overflowY: 'auto' }}>
+          <ProfileTunScopePanel />
+        </Box>
+      )}
       {tab === 1 && (
         <>
           <Box

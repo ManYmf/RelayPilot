@@ -4,8 +4,8 @@ use crate::{
         CmdResult,
         proxy_owner::{RelayProxyOwner, get_relay_proxy_owner},
     },
-    config::{Config, IVerge},
-    core::{manager::RunningMode, runstate::RUN_STATE},
+    config::{Config, IVerge, ProfileTunScope},
+    core::{CoreManager, manager::RunningMode, runstate::RUN_STATE},
     feat, mesh,
 };
 use serde::{Deserialize, Serialize};
@@ -140,10 +140,44 @@ enum Step {
     Campus(bool),
 }
 
+pub(crate) const fn proxy_enabled(owner: RelayProxyOwner) -> Option<bool> {
+    match owner {
+        RelayProxyOwner::Merged => Some(true),
+        RelayProxyOwner::Disabled => Some(false),
+        RelayProxyOwner::Other | RelayProxyOwner::Unknown | RelayProxyOwner::Legacy => None,
+    }
+}
+
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ConnectionSwitch {
+    Proxy,
+    Tun,
+}
+
 impl NetworkControls {
+    #[cfg(any(windows, test))]
+    fn toggle(&self, switch: ConnectionSwitch) -> Option<(NetworkChange, bool)> {
+        let mut change = NetworkChange::default();
+        let enabled = match switch {
+            ConnectionSwitch::Proxy => {
+                let requested = !proxy_enabled(self.owner)?;
+                change.proxy = Some(requested);
+                requested
+            }
+            ConnectionSwitch::Tun => {
+                change.tun = Some(!self.tun);
+                !self.tun
+            }
+        };
+        Some((change, enabled))
+    }
+
     fn reached(&self, after: &Self, change: NetworkChange) -> bool {
         self.profile == after.profile
             && self.mesh_scope == after.mesh_scope
+            && (change.proxy != Some(true) || after.core_ready)
+            && (change.tun != Some(true) || (after.core_ready && after.tun_ready))
             && after.plan(change).is_some_and(|steps| steps.is_empty())
     }
 
@@ -160,7 +194,7 @@ impl NetworkControls {
         if let Some(tun) = change.tun
             && tun != self.tun
         {
-            if !self.core_ready || (tun && (!self.tun_ready || self.profile.is_none())) {
+            if tun && (!self.core_ready || !self.tun_ready || self.profile.is_none()) {
                 return None;
             }
             steps.push((Step::Tun(tun), Step::Tun(self.tun)));
@@ -174,11 +208,7 @@ impl NetworkControls {
             steps.push((Step::Strategy(strategy), Step::Strategy(self.strategy)));
         }
         if let Some(proxy) = change.proxy {
-            let owned = match self.owner {
-                RelayProxyOwner::Merged => true,
-                RelayProxyOwner::Disabled => false,
-                _ => return None,
-            };
+            let owned = proxy_enabled(self.owner)?;
             if self.proxy != proxy || owned != proxy {
                 if proxy && (!self.core_ready || self.profile.is_none()) {
                     return None;
@@ -228,12 +258,17 @@ async fn controls(include_mesh: bool) -> NetworkControls {
     let current = profile.and_then(|uid| profiles.get_item(uid).ok());
     NetworkControls {
         profile: current.and(profile).map(str::to_owned),
-        smart_group: current.is_some_and(|p| p.smart_group.as_ref().is_some_and(|g| !g.is_empty())),
+        smart_group: current.is_some_and(|p| {
+            p.smart_group.as_ref().is_some_and(|g| !g.is_empty())
+                || p.relay_groups.as_ref().is_some_and(|groups| !groups.is_empty())
+        }),
         proxy: verge.enable_system_proxy.unwrap_or(false),
         owner,
         tun: verge.enable_tun_mode.unwrap_or(false),
         core_ready: !state.op_in_flight && !matches!(state.mode, RunningMode::NotRunning),
-        tun_ready: state.tun_capable() && !state.op_in_flight,
+        tun_ready: state.tun_capable()
+            && !state.op_in_flight
+            && !profile.is_some_and(|uid| matches!(verge.tun_scope_for(uid), ProfileTunScope::Off)),
         mode: mode.as_deref().and_then(RoutingMode::parse),
         strategy: verge.relay_strategy.unwrap_or_default(),
         campus_auto: campus::enabled(),
@@ -249,11 +284,50 @@ pub async fn get_network_controls(include_mesh: bool) -> NetworkControls {
     controls(include_mesh).await
 }
 
+async fn apply_tun(write: &MutexGuard<'_, ()>, enabled: bool) -> bool {
+    let state = RUN_STATE.state();
+    if state.op_in_flight {
+        return false;
+    }
+    if matches!(state.mode, RunningMode::NotRunning) {
+        // A normal TUN patch reloads the runtime and would start the stopped core.
+        if enabled {
+            return false;
+        }
+        let manager = CoreManager::global();
+        let Ok(_update) = manager.claim_config_update(write) else {
+            return false;
+        };
+        let _lifecycle = manager.lifecycle_lock.lock().await;
+        return matches!(*manager.get_running_mode(), RunningMode::NotRunning)
+            && Config::disable_tun_and_persist().await.is_ok();
+    }
+    if enabled && !state.tun_capable() {
+        return false;
+    }
+    let patch = IVerge {
+        enable_tun_mode: Some(enabled),
+        ..IVerge::default()
+    };
+    if feat::apply_verge_patch_locked(write, &patch, false).await.is_err() {
+        return false;
+    }
+    let runtime = Config::runtime().await.data_arc();
+    let actual = runtime
+        .config
+        .as_ref()
+        .and_then(|config| config.get("tun"))
+        .and_then(|tun| tun.get("enable"))
+        .and_then(serde_yaml_ng::Value::as_bool);
+    actual == Some(enabled) && (!enabled || RUN_STATE.state().tun_capable())
+}
+
 async fn apply_step(
     write: &MutexGuard<'_, ()>,
     link: Option<&MutexGuard<'_, ()>>,
     scope: Option<&str>,
     step: Step,
+    restoring: bool,
 ) -> bool {
     match step {
         Step::Mode(mode) => {
@@ -302,43 +376,35 @@ async fn apply_step(
             false
         }
         Step::Campus(auto) => campus::configure_automatic(auto).is_ok(),
-        _ => {
-            let mut patch = IVerge::default();
-            match step {
-                Step::Strategy(strategy) => patch.relay_strategy = Some(strategy),
-                Step::Proxy(enabled) => {
-                    if !matches!(
-                        get_relay_proxy_owner().await,
-                        RelayProxyOwner::Merged | RelayProxyOwner::Disabled
-                    ) {
-                        return false;
-                    }
-                    patch.enable_system_proxy = Some(enabled);
-                }
-                Step::Tun(enabled) => patch.enable_tun_mode = Some(enabled),
-                _ => return false,
-            }
-            if feat::apply_verge_patch_locked(write, &patch, false).await.is_err() {
+        Step::Tun(enabled) => apply_tun(write, enabled).await,
+        Step::Proxy(enabled) => {
+            if proxy_enabled(get_relay_proxy_owner().await).is_none() {
                 return false;
             }
-            match step {
-                Step::Proxy(true) => get_relay_proxy_owner().await == RelayProxyOwner::Merged,
-                Step::Proxy(false) => get_relay_proxy_owner().await == RelayProxyOwner::Disabled,
-                Step::Tun(true) => RUN_STATE.state().tun_capable(),
-                _ => true,
-            }
+            feat::apply_system_proxy_locked(write, enabled, restoring).await
+                && proxy_enabled(get_relay_proxy_owner().await) == Some(enabled)
+        }
+        Step::Strategy(strategy) => {
+            let patch = IVerge {
+                relay_strategy: Some(strategy),
+                ..IVerge::default()
+            };
+            feat::apply_verge_patch_locked(write, &patch, false).await.is_ok()
         }
     }
 }
 
 // A rejected write can still have changed OS or running Core state. Reconcile the
 // attempted step too, and keep restoring earlier resources if one inverse fails.
-async fn execute<F: Future<Output = bool>>(plan: &[(Step, Step)], mut apply: impl FnMut(Step) -> F) -> ChangeStatus {
+async fn execute<F: Future<Output = bool>>(
+    plan: &[(Step, Step)],
+    mut apply: impl FnMut(Step, bool) -> F,
+) -> ChangeStatus {
     for (index, (next, _)) in plan.iter().enumerate() {
-        if !apply(*next).await {
+        if !apply(*next, false).await {
             let mut restored = true;
             for (_, before) in plan[..=index].iter().rev() {
-                restored &= apply(*before).await;
+                restored &= apply(*before, true).await;
             }
             return if restored {
                 ChangeStatus::Restored
@@ -350,33 +416,51 @@ async fn execute<F: Future<Output = bool>>(plan: &[(Step, Step)], mut apply: imp
     ChangeStatus::Applied
 }
 
+#[cfg(windows)]
+pub(crate) async fn toggle_connection(switch: ConnectionSwitch) -> Result<bool, ChangeStatus> {
+    let _reservation = try_reserve().map_err(|_| ChangeStatus::Busy)?;
+    let before = controls(false).await;
+    let (change, enabled) = before.toggle(switch).ok_or(ChangeStatus::Blocked)?;
+    match apply_reserved(before, change).await {
+        ChangeStatus::Applied => Ok(enabled),
+        failure => Err(failure),
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn apply_network_change(expected: NetworkControls, change: NetworkChange) -> CmdResult<ChangeStatus> {
     let Ok(_reservation) = try_reserve() else {
         return Ok(ChangeStatus::Busy);
     };
+    Ok(apply_reserved(expected, change).await)
+}
+
+async fn apply_reserved(expected: NetworkControls, change: NetworkChange) -> ChangeStatus {
     // Mesh already takes its operation lock before taking the config write lock.
     let link = if change.mesh.is_some() {
         let Ok(guard) = mesh::reserve_for_scene().await else {
-            return Ok(ChangeStatus::Busy);
+            return ChangeStatus::Busy;
         };
         Some(guard)
     } else {
         None
     };
     let Ok(write) = Config::try_lock_config_write() else {
-        return Ok(ChangeStatus::Busy);
+        return ChangeStatus::Busy;
     };
     let before = controls(expected.mesh.is_some()).await;
     if before != expected {
-        return Ok(ChangeStatus::Outdated);
+        return ChangeStatus::Outdated;
     }
     let Some(steps) = before.plan(change) else {
-        return Ok(ChangeStatus::Blocked);
+        return ChangeStatus::Blocked;
     };
-    let mut result = execute(&steps, |step| {
-        apply_step(&write, link.as_ref(), before.mesh_scope.as_deref(), step)
+    if change.tun.is_some() && RUN_STATE.state().op_in_flight {
+        return ChangeStatus::Busy;
+    }
+    let mut result = execute(&steps, |step, restoring| {
+        apply_step(&write, link.as_ref(), before.mesh_scope.as_deref(), step, restoring)
     })
     .await;
     // A later step or another OS proxy manager may have changed an earlier
@@ -393,8 +477,16 @@ pub async fn apply_network_change(expected: NetworkControls, change: NetworkChan
     drop(link);
     if change.tun.is_some() {
         feat::reconcile_tun_availability().await;
+        if result == ChangeStatus::Applied
+            && change.tun != Some(Config::verge().await.data_arc().enable_tun_mode.unwrap_or(false))
+        {
+            result = ChangeStatus::Review;
+        }
     }
-    Ok(result)
+    if result == ChangeStatus::Applied && change.proxy == Some(false) && before.owner == RelayProxyOwner::Merged {
+        feat::close_connections_after_disable().await;
+    }
+    result
 }
 
 #[cfg(test)]
@@ -417,6 +509,43 @@ mod tests {
             mesh: Some(MeshLink::Connected),
             mesh_scope: Some("scope".into()),
         }
+    }
+
+    #[test]
+    fn native_toggles_use_observed_ownership_and_allow_stopped_disables() {
+        let mut c = base();
+        for owner in [
+            RelayProxyOwner::Unknown,
+            RelayProxyOwner::Other,
+            RelayProxyOwner::Legacy,
+        ] {
+            c.owner = owner;
+            assert!(c.toggle(ConnectionSwitch::Proxy).is_none());
+            assert!(
+                c.plan(NetworkChange {
+                    proxy: Some(false),
+                    ..Default::default()
+                })
+                .is_none()
+            );
+        }
+        c.owner = RelayProxyOwner::Disabled;
+        let (change, enabled) = c.toggle(ConnectionSwitch::Proxy).unwrap();
+        assert!(enabled);
+        assert_eq!(c.plan(change), Some(vec![(Step::Proxy(true), Step::Proxy(false))]));
+        c.core_ready = false;
+        c.tun_ready = false;
+        c.profile = None;
+        assert!(c.plan(change).is_none());
+        c.owner = RelayProxyOwner::Merged;
+        c.proxy = false;
+        for switch in [ConnectionSwitch::Proxy, ConnectionSwitch::Tun] {
+            let (change, enabled) = c.toggle(switch).unwrap();
+            assert!(!enabled);
+            assert_eq!(c.plan(change).unwrap().len(), 1);
+        }
+        c.tun = false;
+        assert!(c.plan(c.toggle(ConnectionSwitch::Tun).unwrap().0).is_none());
     }
 
     #[test]
@@ -570,7 +699,7 @@ mod tests {
             (Step::Proxy(true), Step::Proxy(false)),
         ];
         let mut calls = Vec::new();
-        let result = execute(&plan, |step| {
+        let result = execute(&plan, |step, _| {
             calls.push(step);
             std::future::ready(step != Step::Proxy(true) && step != Step::Strategy(LineStrategy::Balanced))
         })
@@ -597,7 +726,7 @@ mod tests {
             (Step::Campus(true), Step::Campus(false)),
         ];
         let mut calls = Vec::new();
-        let result = execute(&plan, |step| {
+        let result = execute(&plan, |step, _| {
             calls.push(step);
             std::future::ready(step != Step::Proxy(true))
         })

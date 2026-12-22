@@ -128,7 +128,7 @@ fn collect_entry_rules(
     }
 }
 
-pub(super) fn apply(config: &mut Mapping, apps: &[String]) -> Result<()> {
+pub(crate) fn apply(config: &mut Mapping, apps: &[String]) -> Result<()> {
     let tun_enabled = config
         .get("tun")
         .and_then(Value::as_mapping)

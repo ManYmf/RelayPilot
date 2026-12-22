@@ -4,7 +4,7 @@ use crate::{
     cmd,
     config::{
         Config, PrfItem, PrfOption,
-        profiles::{ProfileFileChange, commit_profile_file},
+        profiles::{NODE_SELECTION_LOCK, PROFILE_WRITE_LOCK, ProfileFileChange, commit_profile_file},
     },
     core::{CoreManager, handle, tray, validate::ValidationOutcome},
     utils::help::{mask_err, mask_url},
@@ -42,12 +42,18 @@ async fn record_switched_node(group_name: &str, proxy_name: &str) {
 }
 
 pub async fn switch_proxy_node(group_name: &str, proxy_name: &str) {
+    let profiles = Config::profiles().await.data_arc();
+    let selection = (PROFILE_WRITE_LOCK.lock().await, NODE_SELECTION_LOCK.lock().await);
+    if Config::profiles().await.data_arc().current != profiles.current {
+        return;
+    }
     match handle::Handle::mihomo()
         .select_node_for_group(group_name, proxy_name)
         .await
     {
         Ok(_) => {
             record_switched_node(group_name, proxy_name).await;
+            drop(selection);
             announce(Refresh::Proxies);
             let _ = tray::Tray::global().update_menu().await;
             return;
@@ -64,6 +70,7 @@ pub async fn switch_proxy_node(group_name: &str, proxy_name: &str) {
         Ok(_) => {
             logging!(info, Type::Tray, "代理切换回退成功: {} -> {}", group_name, proxy_name);
             record_switched_node(group_name, proxy_name).await;
+            drop(selection);
             let _ = tray::Tray::global().update_menu().await;
         }
         Err(err) => {

@@ -300,9 +300,19 @@ pub async fn patch_profiles_config(profiles: ProfileSelection) -> CmdResult<Vali
     defer! {
         CURRENT_SWITCHING_PROFILE.store(false, Ordering::Release);
     }
+    let target = profiles.current;
+    let current = Config::profiles().await.data_arc().current.clone();
+    let approval =
+        feat::tun_switch::requested_tun_expansion(current.as_deref(), target.as_deref().or(current.as_deref())).await;
+    if let Some(change) = &approval
+        && !change.confirm().await
+    {
+        return Ok(ValidationOutcome::Skipped {
+            reason: crate::core::validate::ValidationSkipReason::Cancelled,
+        });
+    }
     let _profile_write_guard = PROFILE_WRITE_LOCK.lock().await;
 
-    let target = profiles.current;
     let target_uid = target.as_ref();
     let outcome = run_profile_config_update_transition(|| async {
         let profiles = Config::profiles().await;
@@ -311,7 +321,7 @@ pub async fn patch_profiles_config(profiles: ProfileSelection) -> CmdResult<Vali
                 let mut candidate = original.clone();
                 candidate.select_profile(target_uid)?;
                 match CoreManager::global()
-                    .update_config_forced_with_profiles(&candidate, &original)
+                    .update_config_with_tun_approval(&candidate, &original, approval.as_ref())
                     .await?
                 {
                     Ok(guard) => Ok((candidate, Ok(guard))),

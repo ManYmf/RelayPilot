@@ -7,6 +7,7 @@ use crate::{
         CoreManager,
         handle::{self, Handle},
         listener::MIXED_PORT_KEY,
+        manager::RunningMode,
         runtime_bundle::resolve_provider_path_conflicts,
         tray,
         validate::CoreConfigValidator,
@@ -17,7 +18,7 @@ use crate::{
 };
 use anyhow::{Result, anyhow};
 use backon::{ExponentialBuilder, Retryable as _};
-use clash_verge_draft::Draft;
+use clash_verge_draft::{Draft, DraftTransaction};
 use clash_verge_logging::{Type, logging, logging_error};
 use serde_yaml_ng::{Mapping, Value};
 use smartstring::alias::String;
@@ -33,6 +34,31 @@ pub(crate) struct Config {
 }
 
 static CONFIG_WRITE_LOCK: Mutex<()> = Mutex::const_new(());
+
+fn stage_tun_disable<'a>(
+    verge: &'a Draft<IVerge>,
+    stopped_runtime: Option<&'a Draft<IRuntime>>,
+) -> Result<DraftTransaction<'a>> {
+    let transaction = match stopped_runtime {
+        Some(runtime) => DraftTransaction::begin(vec![verge, runtime])?,
+        None => DraftTransaction::begin(vec![verge])?,
+    };
+    verge.edit_draft(|draft| draft.enable_tun_mode = Some(false));
+    // A manual core restart serializes the cached runtime without regenerating it.
+    if let Some(runtime) = stopped_runtime {
+        runtime.edit_draft(|draft| {
+            if let Some(tun) = draft
+                .config
+                .as_mut()
+                .and_then(|cfg| cfg.get_mut("tun"))
+                .and_then(Value::as_mapping_mut)
+            {
+                tun.insert("enable".into(), Value::Bool(false));
+            }
+        });
+    }
+    Ok(transaction)
+}
 
 impl Config {
     async fn global() -> &'static Self {
@@ -87,11 +113,11 @@ impl Config {
 
     pub(crate) async fn disable_tun_and_persist() -> Result<()> {
         let verge = Self::verge().await;
-        verge.edit_draft(|draft| {
-            draft.enable_tun_mode = Some(false);
-        });
-        verge.apply();
-        verge.data_arc().save_file().await?;
+        let runtime = Self::runtime().await;
+        let stopped = matches!(*CoreManager::global().get_running_mode(), RunningMode::NotRunning);
+        let transaction = stage_tun_disable(&verge, stopped.then_some(&runtime))?;
+        verge.latest_arc().save_file().await?;
+        transaction.commit();
         Handle::refresh_verge();
         let _ = tray::Tray::global().update_menu().await;
         Ok(())
@@ -368,5 +394,41 @@ fn collect_names(config: &Mapping, list_key: &str, out: &mut HashSet<String>) {
         {
             out.insert(n.into());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stopped_tun_disable_commits_the_restart_config_with_the_preference() -> Result<()> {
+        let verge = Draft::new(IVerge {
+            enable_tun_mode: Some(true),
+            ..IVerge::default()
+        });
+        let runtime = Draft::new(IRuntime {
+            config: Some(serde_yaml_ng::from_str(
+                "tun: {enable: true, stack: system}\nmode: rule",
+            )?),
+            ..IRuntime::default()
+        });
+        stage_tun_disable(&verge, Some(&runtime))?.rollback();
+        assert_eq!(verge.data_arc().enable_tun_mode, Some(true));
+        let previous = runtime.data_arc();
+        let config = previous
+            .config
+            .as_ref()
+            .ok_or_else(|| anyhow!("missing original runtime"))?;
+        assert_eq!(config["tun"]["enable"].as_bool(), Some(true));
+
+        stage_tun_disable(&verge, Some(&runtime))?.commit();
+        assert_eq!(verge.data_arc().enable_tun_mode, Some(false));
+        let next = runtime.latest_arc();
+        let config = next.config.as_ref().ok_or_else(|| anyhow!("missing restart runtime"))?;
+        assert_eq!(config["tun"]["enable"].as_bool(), Some(false));
+        assert_eq!(config["tun"]["stack"].as_str(), Some("system"));
+        assert_eq!(config["mode"].as_str(), Some("rule"));
+        Ok(())
     }
 }

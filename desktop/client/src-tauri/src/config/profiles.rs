@@ -1,5 +1,5 @@
 use super::{
-    PrfOption,
+    MAX_RELAY_GROUPS, PrfOption, RelayGroupPolicy,
     prfitem::{PrfItem, PrfSelected, normalize_profile_home_url},
 };
 use crate::core::notify::{Refresh, announce};
@@ -36,7 +36,29 @@ pub(crate) use revision::{ProfileFileChange, commit_profile_file, install_profil
 
 pub(crate) static PROFILE_WRITE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-static ACTIVATE_SELECTED_TASK: LazyLock<Mutex<Option<JoinHandle<()>>>> = LazyLock::new(|| Mutex::new(None));
+// Restoration can run while a profile transaction waits for its first pass, so it must
+// never acquire PROFILE_WRITE_LOCK. Only serialize the actual node writes with it.
+pub(crate) static NODE_SELECTION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[derive(Default)]
+struct Activation {
+    task: Option<JoinHandle<()>>,
+    overridden: HashSet<String>,
+    pending: Option<HashSet<String>>,
+}
+
+impl Activation {
+    fn restores(&self, group: &str) -> bool {
+        !self.overridden.contains(group) && self.pending.as_ref().is_none_or(|groups| groups.contains(group))
+    }
+
+    fn update_pending(&mut self, pending: &mut Vec<String>) {
+        pending.retain(|group| !self.overridden.contains(group));
+        self.pending = Some(pending.iter().cloned().collect());
+    }
+}
+
+static ACTIVATE_SELECTED_TASK: LazyLock<Mutex<Activation>> = LazyLock::new(|| Mutex::new(Activation::default()));
 static ACTIVATE_SELECTED_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 // The plugin already limits the request/response phase to 5 seconds. This outer timeout also covers
@@ -181,6 +203,52 @@ impl IProfiles {
         bail!("failed to get the profile item \"uid:{}\"", uid_str);
     }
 
+    fn locked_groups(&self, uid: &str) -> HashSet<String> {
+        self.get_item(uid)
+            .ok()
+            .and_then(|item| item.relay_groups.as_ref())
+            .into_iter()
+            .flatten()
+            .filter(|(_, policy)| policy.locked)
+            .map(|(name, _)| name.as_str().into())
+            .collect()
+    }
+
+    fn edit_relay_group(&mut self, uid: &str, group: &str, policy: Option<RelayGroupPolicy>) -> Result<()> {
+        anyhow::ensure!(self.current.as_deref() == Some(uid), "The active subscription changed");
+        let item = self
+            .items
+            .iter_mut()
+            .flatten()
+            .find(|item| item.uid.as_deref() == Some(uid))
+            .context("Missing subscription")?;
+        anyhow::ensure!(
+            matches!(item.itype.as_deref(), Some("local" | "remote")),
+            "Invalid subscription"
+        );
+        if let Some(policy) = policy {
+            anyhow::ensure!(
+                !group.trim().is_empty() && group != "GLOBAL" && policy.valid(),
+                "Invalid group policy"
+            );
+            let default = item.smart_group.as_deref();
+            let groups = item.relay_groups.get_or_insert_with(Default::default);
+            anyhow::ensure!(
+                default == Some(group)
+                    || groups.contains_key(group)
+                    || groups.keys().filter(|name| Some(name.as_str()) != default).count() < MAX_RELAY_GROUPS,
+                "Too many smart groups"
+            );
+            groups.insert(group.to_owned(), policy);
+        } else if let Some(groups) = &mut item.relay_groups {
+            groups.remove(group);
+            if groups.is_empty() {
+                item.relay_groups = None;
+            }
+        }
+        Ok(())
+    }
+
     async fn append_item(&mut self, item: &mut PrfItem) -> Result<()> {
         let uid = &item.uid;
         if uid.is_none() {
@@ -250,6 +318,15 @@ impl IProfiles {
                 patch!(each, item, url);
                 patch!(each, item, selected);
                 if let Some(group) = &item.smart_group {
+                    if let Some(previous) = &each.smart_group
+                        && previous != group
+                        && let Some(groups) = &mut each.relay_groups
+                    {
+                        groups.remove(previous.as_str());
+                        if groups.is_empty() {
+                            each.relay_groups = None;
+                        }
+                    }
                     each.smart_group = (!group.is_empty()).then(|| group.clone());
                 }
                 patch!(each, item, extra);
@@ -400,6 +477,18 @@ pub(crate) async fn profiles_patch_item_safe(index: &str, item: &PrfItem) -> Res
         .await
 }
 
+pub(crate) async fn save_relay_group_policy(uid: &str, group: &str, policy: Option<RelayGroupPolicy>) -> Result<()> {
+    let _profile_write = PROFILE_WRITE_LOCK.lock().await;
+    Config::profiles()
+        .await
+        .with_data_modify(|mut profiles| async move {
+            profiles.edit_relay_group(uid, group, policy)?;
+            profiles.save_file().await?;
+            Ok((profiles, ()))
+        })
+        .await
+}
+
 pub(crate) async fn profiles_reorder_safe(active_id: &str, over_id: &str) -> Result<()> {
     Config::profiles()
         .await
@@ -451,6 +540,15 @@ fn reconcile_selected_nodes(
     previous: Option<&Proxies>,
     proxies: &Proxies,
 ) -> SelectedNodesPlan {
+    reconcile_with_locks(selected, previous, proxies, &HashSet::new())
+}
+
+fn reconcile_with_locks(
+    selected: &[PrfSelected],
+    previous: Option<&Proxies>,
+    proxies: &Proxies,
+    locked: &HashSet<String>,
+) -> SelectedNodesPlan {
     let mut plan = SelectedNodesPlan {
         selected: Vec::with_capacity(selected.len()),
         activations: Vec::new(),
@@ -470,6 +568,8 @@ fn reconcile_selected_nodes(
             plan.repaired_count += 1;
             continue;
         };
+        // Two partial provider snapshots cannot invalidate a manually locked preference.
+        let previous = previous.filter(|_| !locked.contains(group_name));
         let Some(group) = proxies.proxies.get(group_name.as_str()) else {
             if previous.is_some_and(|snapshot| !snapshot.proxies.contains_key(group_name.as_str())) {
                 plan.repaired_count += 1;
@@ -488,6 +588,10 @@ fn reconcile_selected_nodes(
             ProxyType::Selector | ProxyType::URLTest | ProxyType::Fallback | ProxyType::LoadBalance
         );
         if !is_selectable_group {
+            if locked.contains(group_name) {
+                plan.selected.push(selected_item.clone());
+                continue;
+            }
             let preferred_node = group
                 .now
                 .as_deref()
@@ -546,6 +650,18 @@ pub(crate) fn supersede_selected_activation() {
     ACTIVATE_SELECTED_GENERATION.fetch_add(1, Ordering::AcqRel);
 }
 
+pub(crate) fn restoring_selected_node(group: &str) -> bool {
+    let active = ACTIVATE_SELECTED_TASK.lock();
+    active.task.as_ref().is_some_and(|task| !task.is_finished()) && active.restores(group)
+}
+
+fn supersede_group(group: &str) {
+    let mut active = ACTIVATE_SELECTED_TASK.lock();
+    if active.task.as_ref().is_some_and(|task| !task.is_finished()) {
+        active.overridden.insert(group.into());
+    }
+}
+
 fn is_activation_current(generation: u64) -> bool {
     ACTIVATE_SELECTED_GENERATION.load(Ordering::Acquire) == generation
 }
@@ -595,8 +711,12 @@ async fn apply_activations(
 ) -> Option<usize> {
     let mut activated_count = 0;
     for (group_name, node) in remaining_activations(activations, completed) {
+        let _selection = NODE_SELECTION_LOCK.lock().await;
         if !is_activation_current(generation) {
             return None;
+        }
+        if !ACTIVATE_SELECTED_TASK.lock().restores(&group_name) {
+            continue;
         }
         match select_node_with_timeout(&group_name, &node).await {
             Ok(()) => {
@@ -644,16 +764,13 @@ async fn update_tray_after_activation(generation: u64) {
     }
 }
 
-async fn persist_selected_update<F, Fut>(supersede: bool, edit: F) -> Result<()>
+async fn persist_selected_update<F, Fut>(edit: F) -> Result<()>
 where
     F: FnOnce(IProfiles) -> Fut + Send,
     Fut: std::future::Future<Output = Result<(IProfiles, bool)>> + Send,
 {
     let changed = Config::profiles().await.with_data_modify(edit).await?;
     if changed {
-        if supersede {
-            supersede_selected_activation();
-        }
         announce(Refresh::Profiles);
     }
     Ok(())
@@ -661,9 +778,11 @@ where
 
 /// Records a backend-made selection so the next core start restores it.
 pub(crate) async fn record_selected_node(group_name: &str, node: &str) -> Result<()> {
+    // The core has already switched, even if the durable write fails or was a no-op.
+    supersede_group(group_name);
     let group_name = String::from(group_name);
     let node = String::from(node);
-    persist_selected_update(true, move |mut profiles| async move {
+    persist_selected_update(move |mut profiles| async move {
         let Some(current) = profiles.current.clone() else {
             return Ok((profiles, false));
         };
@@ -705,7 +824,8 @@ fn remove_selected_node(selected: &mut Vec<PrfSelected>, group_name: &str) -> bo
 }
 
 pub(crate) async fn forget_selected_node(group_name: &str) -> Result<()> {
-    persist_selected_update(true, move |mut profiles| async move {
+    supersede_group(group_name);
+    persist_selected_update(move |mut profiles| async move {
         let Some(current) = profiles.current.clone() else {
             return Ok((profiles, false));
         };
@@ -734,6 +854,7 @@ async fn persist_reconciled_selected(
     original_selected: &[PrfSelected],
     selected: Vec<PrfSelected>,
     generation: u64,
+    locked: &HashSet<String>,
 ) -> Result<()> {
     if !is_activation_current(generation) {
         return Ok(());
@@ -741,8 +862,11 @@ async fn persist_reconciled_selected(
 
     let profile_uid = profile_uid.clone();
     let original_selected = original_selected.to_vec();
-    persist_selected_update(false, move |mut profiles| async move {
-        if !is_activation_current(generation) || profiles.current.as_ref() != Some(&profile_uid) {
+    persist_selected_update(move |mut profiles| async move {
+        if !is_activation_current(generation)
+            || profiles.current.as_ref() != Some(&profile_uid)
+            || profiles.locked_groups(&profile_uid) != *locked
+        {
             return Ok((profiles, false));
         }
 
@@ -801,10 +925,14 @@ async fn settle_pending_selections(selected: &[PrfSelected], completed: &mut Has
                         Err(RetryError::Retry(()))
                     };
                 };
-                if !is_activation_current(*generation) {
-                    return Ok(());
+                let mut pending = unsettled_selections(selected, &snapshot);
+                {
+                    let mut active = ACTIVATE_SELECTED_TASK.lock();
+                    if !is_activation_current(*generation) {
+                        return Ok(());
+                    }
+                    active.update_pending(&mut pending);
                 }
-                let pending = unsettled_selections(selected, &snapshot);
                 if pending.is_empty() {
                     return Ok(());
                 }
@@ -878,6 +1006,7 @@ async fn activate_selected_nodes_worker(
         announce(Refresh::Clash);
     }
 
+    let locked = Config::profiles().await.data_arc().locked_groups(&profile_uid);
     let plan = if needs_confirmation {
         tokio::time::sleep(SELECTED_NODES_RECHECK_DELAY).await;
         if !is_activation_current(generation) {
@@ -887,7 +1016,7 @@ async fn activate_selected_nodes_worker(
         if !is_activation_current(generation) {
             return Ok(());
         }
-        let confirmed_plan = reconcile_selected_nodes(&selected, Some(&first_snapshot), &second_snapshot);
+        let confirmed_plan = reconcile_with_locks(&selected, Some(&first_snapshot), &second_snapshot, &locked);
         logging!(
             debug,
             Type::Config,
@@ -923,7 +1052,15 @@ async fn activate_selected_nodes_worker(
             "repairing {} invalid selected node record(s) for profile {profile_uid}",
             plan.repaired_count
         );
-        persist_reconciled_selected(&profile_uid, &selected, plan.selected, generation).await?;
+        persist_reconciled_selected(&profile_uid, &selected, plan.selected, generation, &locked).await?;
+    }
+
+    let locked_selections: Vec<_> = selected
+        .into_iter()
+        .filter(|item| item.name.as_ref().is_some_and(|name| locked.contains(name)))
+        .collect();
+    if !locked_selections.is_empty() && is_activation_current(generation) {
+        settle_pending_selections(&locked_selections, &mut completed_activations, generation).await;
     }
 
     Ok(())
@@ -963,7 +1100,7 @@ fn activate_selected_nodes_with(repair: SelectionRepair) -> tokio::sync::oneshot
     logging!(debug, Type::Config, "starting activating selected nodes");
     let mut active_task = ACTIVATE_SELECTED_TASK.lock();
     let generation = ACTIVATE_SELECTED_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
-    let previous_task = active_task.take();
+    let previous_task = std::mem::take(&mut *active_task).task;
     let (first_pass_sender, first_pass_done) = tokio::sync::oneshot::channel();
 
     let handle = tokio::spawn(async move {
@@ -978,7 +1115,10 @@ fn activate_selected_nodes_with(repair: SelectionRepair) -> tokio::sync::oneshot
 
         let result = async {
             // A draft may be a profile switch that has not passed validation yet.
-            let profiles = Config::profiles().await.data_arc();
+            let profiles = {
+                let _selection = NODE_SELECTION_LOCK.lock().await;
+                Config::profiles().await.data_arc()
+            };
             let current = profiles.current.clone().context("no current profile running")?;
             let selected = profiles
                 .get_item(&current)
@@ -1007,7 +1147,7 @@ fn activate_selected_nodes_with(repair: SelectionRepair) -> tokio::sync::oneshot
             logging!(debug, Type::Config, "activating selected nodes done!");
         }
     });
-    *active_task = Some(handle);
+    active_task.task = Some(handle);
     drop(active_task);
     first_pass_done
 }
@@ -1016,6 +1156,46 @@ fn activate_selected_nodes_with(repair: SelectionRepair) -> tokio::sync::oneshot
 mod tests {
     use super::*;
     use tauri_plugin_mihomo::models::Proxy;
+
+    #[test]
+    fn relay_groups_are_bounded_and_persist_per_active_profile() {
+        let mut profiles: IProfiles = serde_yaml_ng::from_str(
+            "current: a\nitems:\n  - {uid: a, type: remote, smart_group: Default}\n  - {uid: b, type: local}",
+        )
+        .unwrap();
+        assert!(!serde_yaml_ng::to_string(&profiles).unwrap().contains("relay_groups"));
+        let policy = RelayGroupPolicy {
+            strategy: Some(crate::network::control::LineStrategy::Custom {
+                latency: 4,
+                jitter: 2,
+                failures: 4,
+            }),
+            hold_seconds: 120,
+            locked: true,
+        };
+        assert!(profiles.edit_relay_group("b", "Work", Some(policy)).is_err());
+        assert!(profiles.edit_relay_group("a", "GLOBAL", Some(policy)).is_err());
+        let invalid = RelayGroupPolicy {
+            hold_seconds: 3601,
+            ..policy
+        };
+        assert!(profiles.edit_relay_group("a", "Work", Some(invalid)).is_err());
+        for group in ["Default", "Work", "Video", "Games", "Chat"] {
+            profiles.edit_relay_group("a", group, Some(policy)).unwrap();
+        }
+        assert!(profiles.edit_relay_group("a", "Extra", Some(policy)).is_err());
+        let yaml = serde_yaml_ng::to_string(&profiles).unwrap();
+        let mut saved: IProfiles = serde_yaml_ng::from_str(&yaml).unwrap();
+        assert_eq!(
+            saved.get_item("a").unwrap().relay_groups.as_ref().unwrap()["Work"],
+            policy
+        );
+        assert!(saved.get_item("b").unwrap().relay_groups.is_none());
+        saved.edit_relay_group("a", "Work", None).unwrap();
+        saved.edit_relay_group("a", "Extra", Some(policy)).unwrap();
+        saved.edit_relay_group("a", "Default", None).unwrap();
+        assert_eq!(saved.get_item("a").unwrap().smart_group.as_deref(), Some("Default"));
+    }
 
     fn deletion_item(uid: &str, kind: &str, file: &str, merge: Option<&str>) -> PrfItem {
         PrfItem {
@@ -1179,6 +1359,50 @@ mod tests {
                     )
                 })
                 .collect::<HashMap<_, _>>(),
+        }
+    }
+
+    #[test]
+    fn manual_selection_supersedes_only_its_own_pending_restore() {
+        let mut active = Activation::default();
+        assert!(active.restores("Work"));
+        active.overridden.insert("Work".into());
+        assert!(!active.restores("Work"));
+        assert!(active.restores("Media"));
+
+        let mut pending = vec!["Work".into(), "Media".into()];
+        active.update_pending(&mut pending);
+        assert_eq!(pending, vec![String::from("Media")]);
+        assert!(!active.restores("Work"));
+        assert!(!active.restores("Settled"));
+        assert!(active.restores("Media"));
+        assert!(Activation::default().restores("Work"));
+    }
+
+    #[test]
+    fn locked_selections_survive_missing_and_partial_provider_snapshots() {
+        let profiles: IProfiles = serde_yaml_ng::from_str(
+            "current: a\nitems:\n  - uid: a\n    relay_groups:\n      Work: {locked: true, holdSeconds: 0}\n  - uid: b",
+        )
+        .unwrap();
+        let locked = profiles.locked_groups("a");
+        assert!(profiles.locked_groups("b").is_empty());
+        let saved = vec![selected("Work", "saved"), selected("Other", "retired")];
+        for snapshot in [
+            proxies(vec![]),
+            proxies(vec![("Work", &["fallback"], Some("fallback"))]),
+        ] {
+            let plan = reconcile_with_locks(&saved, Some(&snapshot), &snapshot, &locked);
+            assert_eq!(plan.selected, vec![selected("Work", "saved")]);
+            assert_eq!(plan.repaired_count, 1);
+            assert!(plan.activations.is_empty());
+            assert_eq!(
+                unsettled_selections(&plan.selected, &snapshot),
+                vec![String::from("Work")]
+            );
+            let loaded = proxies(vec![("Work", &["saved", "fallback"], Some("fallback"))]);
+            let retry = reconcile_selected_nodes(&plan.selected, None, &loaded);
+            assert_eq!(retry.activations, vec![("Work".into(), "saved".into())]);
         }
     }
 

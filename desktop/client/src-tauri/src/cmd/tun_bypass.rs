@@ -1,4 +1,5 @@
 use super::{CmdResult, StringifyErr as _};
+use crate::config::ProfileTunScope;
 use crate::feat::{self, TunSettings};
 use serde::Serialize;
 
@@ -12,6 +13,14 @@ pub async fn get_tun_settings() -> CmdResult<TunSettings> {
 #[specta::specta]
 pub async fn save_tun_settings(expected: TunSettings, settings: TunSettings) -> CmdResult {
     feat::save_tun_settings(&expected, &settings).await.stringify_err()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn save_profile_tun_scope(profile: String, expected: ProfileTunScope, scope: ProfileTunScope) -> CmdResult {
+    feat::save_profile_tun_scope(profile, &expected, scope)
+        .await
+        .stringify_err()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]

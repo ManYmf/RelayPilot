@@ -6,13 +6,13 @@ import { BaseDialog } from '@/components/base'
 import { useDialogFailure } from '@/pages/_layout/hooks'
 import {
   installService,
-  patchVergeConfig,
   reinstallService,
   restartCore,
   type FailedOperation,
   type PendingFailure,
   type ServiceInstallOutcome,
 } from '@/services/cmds'
+import { changeConnection } from '@/services/connections'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import {
@@ -55,7 +55,7 @@ const TITLE = {
 
 const stateToRestore = (
   operation: FailedOperation,
-): Partial<IVergeConfig> | undefined => {
+): ServiceRequest['restore'] => {
   switch (operation) {
     case 'systemProxyEnable':
       return { enable_system_proxy: true }
@@ -147,10 +147,7 @@ export const SysproxyPrivilegeDialog = () => {
       if (runState.mode === 'Service' || usingAdminFallback) {
         if (restoring !== undefined) {
           setStep('applying')
-          await mutate(() => patchVergeConfig(restoring), {
-            id: 'sysproxy-privilege-restore',
-            errorNotice: false,
-          })
+          await changeConnection(restoring, { profile: request?.profile })
         }
         if (!usingAdminFallback) {
           showNotice.success(

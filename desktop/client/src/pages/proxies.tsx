@@ -1,13 +1,28 @@
-import { LanOutlined, LanRounded, WarningRounded } from '@mui/icons-material'
-import { Box, Button, ButtonGroup, Typography } from '@mui/material'
+import {
+  MoreHorizRounded,
+  LanOutlined,
+  LanRounded,
+  WarningRounded,
+} from '@mui/icons-material'
+import {
+  Box,
+  Button,
+  ButtonGroup,
+  Typography,
+  Menu,
+  MenuItem,
+  IconButton,
+} from '@mui/material'
 import { useLockFn } from 'ahooks'
 import { useCallback, useEffect, useReducer, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 
 import { BaseDialog, BasePage, TooltipIcon } from '@/components/base'
 import { ProviderButton } from '@/components/proxy/provider-button'
 import { ProxyGroups } from '@/components/proxy/proxy-groups'
 import { SmartGroupControl } from '@/components/proxy/smart-group-control'
+import { useNetworkCopy } from '@/hooks/use-network-copy'
 import {
   useAppRefreshers,
   useClashConfigData,
@@ -29,6 +44,8 @@ const isMode = (value: unknown): value is Mode =>
 
 const ProxyPage = () => {
   const { t } = useTranslation()
+  const copy = useNetworkCopy()
+  const [tools, setTools] = useState<HTMLElement | null>(null)
 
   // 从 localStorage 恢复链式代理按钮状态
   const [isChainMode, setIsChainMode] = useState(() => {
@@ -169,6 +186,32 @@ const ProxyPage = () => {
       }
       header={
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <IconButton
+            size="small"
+            aria-haspopup="menu"
+            aria-expanded={!!tools}
+            aria-label={copy('订阅与智能选线', 'Profiles and smart routing')}
+            title={copy('订阅与智能选线', 'Profiles and smart routing')}
+            onClick={(event) => setTools(event.currentTarget)}
+          >
+            <MoreHorizRounded />
+          </IconButton>
+          <Menu open={!!tools} anchorEl={tools} onClose={() => setTools(null)}>
+            <MenuItem
+              component={Link}
+              to="/profile"
+              onClick={() => setTools(null)}
+            >
+              {t('layout.components.navigation.tabs.profiles')}
+            </MenuItem>
+            <MenuItem
+              component={Link}
+              to="/strategy"
+              onClick={() => setTools(null)}
+            >
+              {t('layout.components.navigation.tabs.strategy')}
+            </MenuItem>
+          </Menu>
           <ProviderButton />
           <SmartGroupControl />
 

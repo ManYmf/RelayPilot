@@ -100,6 +100,7 @@ verge_registry! {
     relay_exclude_hong_kong => [ClashConfig];
     relay_exclude_macau => [ClashConfig];
     relay_tun_bypass_apps => [ClashConfig];
+    relay_tun_scopes => [ClashConfig, TrayMenu, TrayTooltip, TrayIcon];
     relay_strategy => NoEffect;
     relay_visual_rules => [ClashConfig];
     proxy_layout_column => NoEffect;

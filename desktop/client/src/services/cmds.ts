@@ -42,6 +42,13 @@ export const getRelayProxyOwner = () => commands.getRelayProxyOwner()
 
 export const listTunBypassApps = () => commands.listTunBypassApps()
 
+export const selectRelayGroupNode = commands.selectRelayGroupNode
+export const setRelayGroupPolicy = commands.setRelayGroupPolicy
+export const saveProfileTunScope = commands.saveProfileTunScope
+export const getCampusSplit = commands.getCampusSplit
+export const controlCampusSplit = commands.controlCampusSplit
+export const previewNetworkPath = commands.previewNetworkPath
+
 export const getTunSettings = () => commands.getTunSettings()
 
 export const saveTunSettings = (expected: TunSettings, settings: TunSettings) =>

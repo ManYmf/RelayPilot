@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 
 import { BasePage } from '@/components/base'
+import { CampusSplitPanel } from '@/components/center/campus-split'
 import { CampusSwitch } from '@/components/setting/mods/campus-switch'
 import { ComponentManagerLink } from '@/components/shared/component-manager-link'
 import { useNetworkObservation } from '@/hooks/use-network'
@@ -179,6 +180,7 @@ export default function CampusPage() {
             </Button>
           </Box>
         </Box>
+        {windows && <CampusSplitPanel key="campus-split" />}
         {status &&
           !installed &&
           (state === 'connected' || state === 'conflict') && (

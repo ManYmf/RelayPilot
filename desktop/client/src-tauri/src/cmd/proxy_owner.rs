@@ -58,7 +58,11 @@ pub async fn get_relay_proxy_owner() -> RelayProxyOwner {
     #[cfg(windows)]
     {
         let mixed = crate::config::MixedPort::desired().await;
-        tokio::task::spawn_blocking(move || windows::observe(mixed))
+        // A settings edit may already have staged the next host or PAC mode.
+        let committed = crate::config::Config::verge().await.data_arc();
+        let host = committed.proxy_host.clone();
+        let pac = committed.proxy_auto_config.unwrap_or_default();
+        tokio::task::spawn_blocking(move || windows::observe(mixed, host.as_deref(), pac))
             .await
             .unwrap_or(RelayProxyOwner::Unknown)
     }

@@ -2,11 +2,13 @@ import { AutoAwesomeRounded } from '@mui/icons-material'
 import {
   Alert,
   Button,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   Box,
+  FormControlLabel,
   MenuItem,
   Stack,
   TextField,
@@ -20,11 +22,13 @@ import {
   PolicyImportDialog,
   type ImportDraft,
 } from '@/components/profile/policy-import-dialog'
+import { useNetworkCopy } from '@/hooks/use-network-copy'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useAppRefreshers, useProxiesData } from '@/providers/app-data-context'
 import { patchProfile } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { errorDetail } from '@/services/notice-service'
+import { eligibleRelayNodes } from '@/utils/relay-group-route'
 
 const templateName = 'RelayPilot 智能择优'
 const template: ImportDraft = {
@@ -37,6 +41,7 @@ const template: ImportDraft = {
 
 export function SmartGroupControl() {
   const { t } = useTranslation()
+  const copy = useNetworkCopy()
   const label = t('proxies.page.smartGroup.title')
   const { current, mutateProfiles } = useProfiles()
   const { proxyView } = useProxiesData()
@@ -44,38 +49,31 @@ export function SmartGroupControl() {
   const [open, setOpen] = useState(false)
   const [importDraft, setImportDraft] = useState<ImportDraft>()
   const [selected, setSelected] = useState('')
+  const [confirmed, setConfirmed] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [editingUid, setEditingUid] = useState<string | null>(null)
   const configured = current?.smart_group || ''
+  const clearsPolicy = Boolean(
+    configured &&
+      configured !== selected &&
+      Object.hasOwn(current?.relay_groups ?? {}, configured),
+  )
   const groups = (proxyView?.groups ?? []).filter(
     (group) => group.type === 'Selector' && group.name !== 'GLOBAL',
   )
   const active = groups.find((group) => group.name === selected)
   const switched = open && (current?.uid ?? null) !== editingUid
-  const eligible = (group: (typeof groups)[number]) => {
-    const counts = new Map<string, number>()
-    for (const member of group.members)
-      counts.set(member.name, (counts.get(member.name) ?? 0) + 1)
-    return group.members.filter(
-      (m) =>
-        m.kind === 'node' &&
-        counts.get(m.name) === 1 &&
-        ![
-          'Direct',
-          'Reject',
-          'RejectDrop',
-          'Compatible',
-          'Pass',
-          'PassRule',
-          'Dns',
-        ].includes(proxyView?.records[m.recordId]?.type ?? 'Direct'),
-    )
-  }
-  const options = active ? eligible(active) : []
+  const options = active ? eligibleRelayNodes(active, proxyView?.records) : []
 
   const save = async () => {
-    if (!current?.uid || switched || busy) return
+    if (
+      !current?.uid ||
+      switched ||
+      busy ||
+      (clearsPolicy && confirmed !== configured)
+    )
+      return
     setBusy(true)
     setError('')
     try {
@@ -109,6 +107,7 @@ export function SmartGroupControl() {
           onClick={() => {
             setEditingUid(current?.uid ?? null)
             setSelected(configured)
+            setConfirmed('')
             setError('')
             setOpen(true)
           }}
@@ -135,16 +134,21 @@ export function SmartGroupControl() {
             <TextField
               select
               fullWidth
-              label={t('proxies.page.smartGroup.selector')}
+              label={copy('默认智能组', 'Default smart group')}
               value={selected}
               disabled={busy || !current || switched}
-              onChange={(e) => setSelected(e.target.value)}
+              onChange={(e) => {
+                setSelected(e.target.value)
+                setConfirmed('')
+              }}
               slotProps={{
                 select: { displayEmpty: true },
                 inputLabel: { shrink: true },
               }}
             >
-              <MenuItem value="">{t('proxies.page.smartGroup.off')}</MenuItem>
+              <MenuItem value="">
+                {copy('停用默认组', 'Disable default group')}
+              </MenuItem>
               {selected && !active && (
                 <MenuItem value={selected} disabled>
                   {t('proxies.page.smartGroup.unavailable', { name: selected })}
@@ -156,6 +160,33 @@ export function SmartGroupControl() {
                 </MenuItem>
               ))}
             </TextField>
+            {clearsPolicy && (
+              <Alert severity="warning">
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      disabled={busy}
+                      checked={confirmed === configured}
+                      onChange={(_, checked) =>
+                        setConfirmed(checked ? configured : '')
+                      }
+                    />
+                  }
+                  label={copy(
+                    `确认停用「${configured}」并清除该组的专属策略和锁定设置，其他业务组继续运行。`,
+                    `Disable “${configured}” and clear its strategy and lock. Other groups will keep running.`,
+                  )}
+                />
+              </Alert>
+            )}
+            {!clearsPolicy && !!current?.relay_groups && (
+              <Typography variant="body2" color="text.secondary">
+                {copy(
+                  '在智能选线页管理各业务组。停用默认组不影响其他业务组。',
+                  'Manage groups in Smart routing. Disabling the default group leaves other groups active.',
+                )}
+              </Typography>
+            )}
             {selected && active && (
               <Typography variant="body2">
                 {t('proxies.page.smartGroup.current', {
@@ -213,6 +244,7 @@ export function SmartGroupControl() {
               busy ||
               !current ||
               switched ||
+              (clearsPolicy && confirmed !== configured) ||
               (Boolean(selected) && (!active || options.length < 2))
             }
             onClick={save}

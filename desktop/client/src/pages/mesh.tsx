@@ -30,6 +30,7 @@ import {
 } from '@mui/material'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 
 import { BasePage, Switch } from '@/components/base'
 import { ComponentManagerLink } from '@/components/shared/component-manager-link'
@@ -760,6 +761,9 @@ export default function MeshPage() {
       contentStyle={{ padding: 16 }}
       header={
         <Box sx={row}>
+          <Button size="small" component={Link} to="/workspace">
+            {t('layout.components.navigation.tabs.workspace')}
+          </Button>
           <ComponentManagerLink
             disabled={setup.inProgress || setup.busy || !!setup.request}
           />

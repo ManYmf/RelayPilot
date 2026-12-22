@@ -2,7 +2,9 @@ import { getAppUptime, type RunState, type RunningMode } from '@/services/cmds'
 import { useQuery } from '@/services/query-client'
 import { useAppReads, useRunState } from '@/store/app-store-context'
 import { tunStatus } from '@/utils/network-status'
+import { profileTunScope } from '@/utils/profile-tun-scope'
 
+import { useProfiles } from './use-profiles'
 import { useVerge } from './use-verge'
 
 const appUptimeQueryKey = ['appUptime'] as const
@@ -42,8 +44,13 @@ export function useSystemState() {
 
 export function useTunStatus() {
   const { verge } = useVerge()
+  const { profiles } = useProfiles()
   const snapshot = useRunState()
-  return tunStatus(verge?.enable_tun_mode, snapshot)
+  const scope = profileTunScope(verge, profiles?.current)
+  return tunStatus(
+    scope.mode === 'off' ? false : verge?.enable_tun_mode,
+    snapshot,
+  )
 }
 
 export function useAppUptime() {

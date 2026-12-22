@@ -19,6 +19,8 @@ import { Suspense, lazy, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BasePage } from '@/components/base'
+import { CampusSplitPanel } from '@/components/center/campus-split'
+import { NetworkPath } from '@/components/center/network-path'
 import { ClashModeCard } from '@/components/home/clash-mode-card'
 import { CurrentProxyCard } from '@/components/home/current-proxy-card'
 import { EnhancedCard } from '@/components/home/enhanced-card'
@@ -181,6 +183,10 @@ const HomePage = () => {
         pinCampus={!!homeCards.pinCampus}
         pinMesh={!!homeCards.pinMesh}
       />
+      <Box sx={{ mb: 1.5 }}>
+        {homeCards.pinCampus && <CampusSplitPanel compact />}
+        <NetworkPath />
+      </Box>
       <Box
         sx={{
           display: 'grid',
@@ -204,6 +210,11 @@ const HomePage = () => {
           </Box>
         ))}
       </Box>
+      {homeCards.compact && homeCards.history && (
+        <Box sx={{ mt: 1.5 }}>
+          <RelaySwitchHistory />
+        </Box>
+      )}
       {settingsOpen && (
         <HomeLayoutEditor
           initial={homeCards}

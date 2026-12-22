@@ -34,6 +34,7 @@ interface IConfigData {
   secret: string
   'unified-delay': boolean
   tun: {
+    enable?: boolean
     stack: string
     device: string
     'auto-route': boolean
@@ -41,6 +42,9 @@ interface IConfigData {
     'auto-detect-interface': boolean
     'dns-hijack': string[]
     'dns-mode'?: string
+    'route-address'?: string[]
+    'inet4-route-address'?: string[]
+    'inet6-route-address'?: string[]
     'route-exclude-address'?: string[]
     'strict-route': boolean
     mtu: number

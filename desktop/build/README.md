@@ -7,9 +7,9 @@ Run these commands in PowerShell 7 from the repository's `desktop` directory. Pr
 .\build\package.ps1
 ```
 
-Pass `-SevenZip "C:\path\to\7z.exe"` to setup when 7-Zip is outside PATH and the usual install location. Setup verifies the input archive hashes before use. It provisions Node 26.13.0, pnpm 12.16.1, Rust 1.99.1 and NSIS 3.13 within `.buildcache`. It reads the upstream installer as an archive. Package builds the optional private service helpers first, builds the TypeScript frontend and Rust application from the local fork, and then invokes the pinned Tauri NSIS template with RelayPilot's launch and upgrade hooks. The release build uses 16 codegen units, optimization level 2, no LTO, and no Rust debug information. An unsigned Windows installer is written to `.buildcache\target\release\bundle\nsis\RelayPilot_3.1.1_x64-setup.exe`.
+Pass `-SevenZip "C:\path\to\7z.exe"` to setup when 7-Zip is outside PATH and the usual install location. Setup verifies the input archive hashes before use. It provisions Node 26.13.0, pnpm 12.16.1, Rust 1.99.1 and NSIS 3.13 within `.buildcache`. It reads the upstream installer as an archive. Package builds the optional private service helpers first, builds the TypeScript frontend and Rust application from the local fork, and then invokes the pinned Tauri NSIS template with RelayPilot's launch and upgrade hooks. The release build uses 16 codegen units, optimization level 2, no LTO, and no Rust debug information. An unsigned Windows installer is written to `.buildcache\target\release\bundle\nsis\RelayPilot_4.0.0-beta.1_x64-setup.exe`.
 
-Ordinary builds stay local. To publish the verified installer and preserve the signed update channel, see [Publish a Windows release](#publish-a-windows-release).
+Ordinary builds stay local. The [offline UI preview](../client/preview/README.md) has a separate entry point and mock data. Keep the 4.0 beta installer on a disposable Windows test machine or VM. The beta is distributed manually as a GitHub prerelease, with no updater manifest or Latest promotion. To publish the verified installer and preserve the signed update channel, see [Publish a Windows release](#publish-a-windows-release).
 
 | Component | Source or location |
 | --- | --- |
@@ -24,6 +24,21 @@ Ordinary builds stay local. To publish the verified installer and preserve the s
 | Updating | Signed updates on startup are available starting with 2.5.16. Automatic installation runs at the next full launch before the proxy core starts. The uninstaller removes RelayPilot's optional service and its startup tasks. |
 
 To verify a build without launching or installing it, run `build/verify-package.ps1 -Installer <path-to-setup.exe>`. This extracts the NSIS payload into the local cache and compares SHA-256 digests with the compiled application, fork-specific service tools, the metered stable and stock alpha Mihomo binaries, usage collector and its runtime, geographic databases, license and WebView2 bootstrapper.
+
+## Isolated network lab
+
+Use PowerShell 7.4 or later and a Windows Python with `pywin32` and `psutil`. Run from `desktop`. The lab starts only an allowlisted library test and copies of the bundled x64 stable core. It skips the desktop startup, services, updater, TUN and system proxy. Do not run the installer or desktop executable alongside a live installation.
+
+```powershell
+.\build\test-network-lab.ps1
+.\build\test-network-lab.ps1 -Online
+```
+
+The first run requires an existing development checkout with populated Cargo caches, sidecar, resources, frontend artifacts and Windows SDK. It builds the Rust library test binary offline and embeds the common controls manifest in a private copy. Use `-Rebuild` after backend changes. If this worktree shares an existing toolchain, add `-ToolchainCache <path-to-desktop-.buildcache>` when building. Only the Rust toolchain and Cargo cache are shared. The target directory, prepared binaries and run results stay in the current worktree. The prepared lab verifies its binary hashes and backend inputs before reuse. No signing key or administrator access is required.
+
+The default run checks the routing compiler and prediction, authenticated loopback listeners, group selection, traffic and history. `-Online` also probes the public HTTPS homepages at `www.nju.edu.cn` and `www.baidu.com`, and sends an HTTPS HEAD to `example.com` through a second local core after a simulated failure. Both cores use fresh temporary profiles with an explicit reject fallback. TLS verification stays enabled. The last hop uses the machine's existing network. No personal subscription is loaded. A Windows job controls each test core's lifetime.
+
+The console prints a unique output directory. Its `report.json` records only verified phases, including the observed chains, switch evidence, cleanup and host checks. An interrupted online run may have only the loopback phase. `tlsConnectMs` includes proxy tunnel setup through the TLS handshake. State comparisons are point-in-time checks, with no automatic reset of system settings. Exercise the full desktop, production service, campus authentication and route changes inside a separate Windows VM.
 
 ## Publish a Windows release
 

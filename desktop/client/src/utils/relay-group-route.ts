@@ -1,3 +1,31 @@
+import type { ProxyMemberRef } from '@/services/bindings'
+
+const manualTypes = new Set([
+  'Direct',
+  'Reject',
+  'RejectDrop',
+  'Compatible',
+  'Pass',
+  'PassRule',
+  'Dns',
+])
+
+export function eligibleRelayNodes(
+  group: { type: string; name: string; members: readonly ProxyMemberRef[] },
+  records: Record<string, { type: string }> = {},
+) {
+  if (group.type !== 'Selector' || group.name === 'GLOBAL') return []
+  const counts = new Map<string, number>()
+  for (const member of group.members)
+    counts.set(member.name, (counts.get(member.name) ?? 0) + 1)
+  return group.members.filter(
+    (m) =>
+      m.kind === 'node' &&
+      counts.get(m.name) === 1 &&
+      !manualTypes.has(records[m.recordId]?.type ?? 'Direct'),
+  )
+}
+
 type Group = {
   name: string
   type: string

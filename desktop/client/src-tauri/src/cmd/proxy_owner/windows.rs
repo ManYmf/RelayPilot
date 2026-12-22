@@ -109,6 +109,14 @@ fn managed_core_pid() -> Option<u32> {
     }
 }
 
+fn managed_listener(pid: u32, port: u16, mixed: u16, core_pid: Option<u32>) -> Option<RelayProxyOwner> {
+    (core_pid == Some(pid)).then_some(if port == mixed {
+        RelayProxyOwner::Merged
+    } else {
+        RelayProxyOwner::Unknown
+    })
+}
+
 fn classify_process(
     pid: u32,
     port: u16,
@@ -125,8 +133,8 @@ fn classify_process(
             Other
         };
     }
-    if core_pid == Some(pid) {
-        return if port == mixed { Merged } else { Unknown };
+    if let Some(owner) = managed_listener(pid, port, mixed, core_pid) {
+        return owner;
     }
     let Some(child) = image(pid) else {
         return Unknown;
@@ -156,13 +164,42 @@ fn classify_process(
     }
 }
 
-fn local_addresses(host: &str) -> io::Result<Vec<IpAddr>> {
+fn machine_target(configured: &str, hostname: &str, pac: bool, port: u16) -> Option<reqwest::Url> {
+    // The settings picker offers "<computer>.local". Never resolve other names
+    // through DNS or infer ownership from the .local suffix alone.
+    if hostname.is_empty()
+        || hostname.eq_ignore_ascii_case("localhost")
+        || !hostname.bytes().all(|ch| ch.is_ascii_alphanumeric() || ch == b'-')
+        || !(configured.eq_ignore_ascii_case(hostname) || configured.eq_ignore_ascii_case(&format!("{hostname}.local")))
+    {
+        return None;
+    }
+    let path = if pac { "/commands/pac" } else { "/" };
+    reqwest::Url::parse(&format!("http://{configured}:{port}{path}")).ok()
+}
+
+fn matches_machine_target(target: &reqwest::Url, current: &reqwest::Url, pac: bool) -> bool {
+    target == current && pac == (target.path() == "/commands/pac")
+}
+
+fn local_addresses(host: &str, machine: bool) -> io::Result<Vec<IpAddr>> {
+    if machine {
+        // The app's PAC handler binds loopback. A LAN-enabled core can bind
+        // an adapter instead. Reject ambiguous owners across all local binds.
+        let mut addresses = BTreeSet::<IpAddr>::from([Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()]);
+        for nic in NetworkInterface::show().map_err(io::Error::other)? {
+            addresses.extend(nic.addr.iter().map(|address| address.ip()));
+        }
+        return Ok(addresses.into_iter().collect());
+    }
     if host.eq_ignore_ascii_case("localhost") {
         return Ok(vec![Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()]);
     }
-    // A hostname or hosts-file alias may point back to this PC. Without a
-    // numeric address we cannot attribute it using the local listener table.
-    let ip = host.trim_matches(['[', ']']).parse::<IpAddr>().map_err(io::Error::other)?;
+    // Unrecognized names remain unknown, including hosts-file aliases.
+    let ip = host
+        .trim_matches(['[', ']'])
+        .parse::<IpAddr>()
+        .map_err(io::Error::other)?;
     if ip.is_loopback() {
         return Ok(vec![ip]);
     }
@@ -179,7 +216,7 @@ fn listener(addresses: &[IpAddr], port: u16) -> Option<u32> {
     if pids.len() == 1 { pids.first().copied() } else { None }
 }
 
-fn endpoint(url: &reqwest::Url, pac: bool, mixed: u16) -> RelayProxyOwner {
+fn endpoint(url: &reqwest::Url, pac: bool, mixed: u16, machine_target: Option<&reqwest::Url>) -> RelayProxyOwner {
     use RelayProxyOwner::*;
     if url.scheme() == "file" && pac {
         return Other;
@@ -187,7 +224,10 @@ fn endpoint(url: &reqwest::Url, pac: bool, mixed: u16) -> RelayProxyOwner {
     let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
         return Unknown;
     };
-    let Ok(addresses) = local_addresses(host) else {
+    if machine_target.is_some_and(|target| !matches_machine_target(target, url, pac)) {
+        return Unknown;
+    }
+    let Ok(addresses) = local_addresses(host, machine_target.is_some()) else {
         return Unknown;
     };
     if addresses.is_empty() {
@@ -212,12 +252,23 @@ fn endpoint(url: &reqwest::Url, pac: bool, mixed: u16) -> RelayProxyOwner {
     }
 }
 
-pub(super) fn observe(mixed: u16) -> RelayProxyOwner {
+pub(super) fn observe(mixed: u16, configured_host: Option<&str>, configured_pac: bool) -> RelayProxyOwner {
     let Ok((manual, pac, detect)) = default_proxy_targets() else {
         return RelayProxyOwner::Unknown;
     };
+    let machine = configured_host.and_then(|host| {
+        if host.eq_ignore_ascii_case("localhost") || host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok() {
+            return None;
+        }
+        let port = if configured_pac {
+            server::embedded_server_port().ok()?
+        } else {
+            mixed
+        };
+        machine_target(host, &crate::cmd::get_system_hostname(), configured_pac, port)
+    });
     targets(manual.as_deref(), pac.as_deref(), detect, |url, is_pac| {
-        endpoint(url, is_pac, mixed)
+        endpoint(url, is_pac, mixed, machine.as_ref())
     })
 }
 
@@ -226,10 +277,63 @@ mod tests {
     use super::*;
 
     #[test]
+    fn local_hostname_matches_only_the_configured_machine_and_listener() -> anyhow::Result<()> {
+        use RelayProxyOwner::*;
+        let target = machine_target("LAB-PC.local", "Lab-PC", false, 7897)
+            .ok_or_else(|| anyhow::anyhow!("missing machine target"))?;
+        let observed = reqwest::Url::parse("http://lab-pc.LOCAL:7897")?;
+        assert!(matches_machine_target(&target, &observed, false));
+        assert!(!matches_machine_target(&target, &observed, true));
+        for other in [
+            "http://lab-pc:7897",
+            "http://other.local:7897",
+            "http://lab-pc.local:7898",
+            "http://user@lab-pc.local:7897",
+            "http://lab-pc.local:7897/path",
+        ] {
+            assert!(!matches_machine_target(&target, &reqwest::Url::parse(other)?, false));
+        }
+        assert!(machine_target("lab-pc", "Lab-PC", false, 7897).is_some());
+        for other in [
+            "unknown.local",
+            "lab-pc.other.local",
+            "lab-pc.local.example",
+            "lab-pc.local.",
+        ] {
+            assert!(machine_target(other, "Lab-PC", false, 7897).is_none());
+        }
+        assert!(machine_target(".local", "", false, 7897).is_none());
+        assert_eq!(managed_listener(42, 7897, 7897, Some(42)), Some(Merged));
+        assert_eq!(managed_listener(42, 7898, 7897, Some(42)), Some(Unknown));
+        assert_eq!(managed_listener(42, 7897, 7897, Some(43)), None);
+        assert_eq!(managed_listener(42, 7897, 7897, None), None);
+        Ok(())
+    }
+
+    #[test]
+    fn local_hostname_pac_requires_our_exact_url_and_mode() -> anyhow::Result<()> {
+        let target = machine_target("Lab-PC.local", "Lab-PC", true, 9123)
+            .ok_or_else(|| anyhow::anyhow!("missing PAC target"))?;
+        let pac = reqwest::Url::parse("http://lab-pc.local:9123/commands/pac")?;
+        assert!(matches_machine_target(&target, &pac, true));
+        assert!(!matches_machine_target(&target, &pac, false));
+        for other in [
+            "http://lab-pc.local:9123/commands/pac?old",
+            "http://lab-pc.local:9123/pac",
+            "http://lab-pc.local:9124/commands/pac",
+            "http://other.local:9123/commands/pac",
+            "https://lab-pc.local:9123/commands/pac",
+        ] {
+            assert!(!matches_machine_target(&target, &reqwest::Url::parse(other)?, true));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn unresolved_names_cannot_be_attributed_to_another_process() {
         let alias = reqwest::Url::parse("http://workstation.example:3128").unwrap();
-        assert_eq!(endpoint(&alias, false, 3128), RelayProxyOwner::Unknown);
-        assert_eq!(endpoint(&alias, true, 3128), RelayProxyOwner::Unknown);
+        assert_eq!(endpoint(&alias, false, 3128, None), RelayProxyOwner::Unknown);
+        assert_eq!(endpoint(&alias, true, 3128, None), RelayProxyOwner::Unknown);
     }
 
     #[test]
@@ -256,7 +360,7 @@ mod tests {
     #[test]
     fn observe_default_lan_read_only() -> io::Result<()> {
         let before = default_proxy_targets()?;
-        println!("Observed Windows proxy owner: {:?}", observe(0));
+        println!("Observed Windows proxy owner: {:?}", observe(0, None, false));
         assert!(before == default_proxy_targets()?);
         Ok(())
     }

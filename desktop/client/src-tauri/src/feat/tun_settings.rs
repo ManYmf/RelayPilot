@@ -4,7 +4,7 @@ use super::{
     executor::{self, Patch},
 };
 use crate::{
-    config::{Config, IVerge},
+    config::{Config, IVerge, ProfileTunScope, profiles::PROFILE_WRITE_LOCK},
     constants::tun,
 };
 use anyhow::{Result, ensure};
@@ -139,10 +139,111 @@ pub async fn save_tun_settings(expected: &TunSettings, settings: &TunSettings) -
     }
 }
 
+fn scope_patch(verge: &IVerge, profile: String, expected: &ProfileTunScope, scope: ProfileTunScope) -> Result<IVerge> {
+    ensure!(
+        verge.tun_scope_for(&profile) == *expected,
+        "TUN scope changed. Reopen the editor."
+    );
+    scope.validate()?;
+    if scope == *expected {
+        return Ok(IVerge::default());
+    }
+    let mut scopes = verge.relay_tun_scopes.clone().unwrap_or_default();
+    if scope == ProfileTunScope::Inherit {
+        scopes.remove(&profile);
+    } else {
+        scopes.insert(profile, scope);
+    }
+    Ok(IVerge {
+        relay_tun_scopes: Some(scopes),
+        ..IVerge::default()
+    })
+}
+
+pub async fn save_profile_tun_scope(profile: String, expected: &ProfileTunScope, scope: ProfileTunScope) -> Result<()> {
+    let _profile = PROFILE_WRITE_LOCK
+        .try_lock()
+        .map_err(|_| anyhow::anyhow!("Profile is busy"))?;
+    let write = Config::try_lock_config_write()?;
+    ensure!(
+        !profile.is_empty() && Config::profiles().await.data_arc().current.as_deref() == Some(profile.as_str()),
+        "Active profile changed"
+    );
+    let verge = Config::verge().await.data_arc();
+    let patch = scope_patch(&verge, profile, expected, scope)?;
+    if patch.relay_tun_scopes.is_none() {
+        return Ok(());
+    }
+    let runtime = Config::runtime().await.data_arc();
+    if let Err(error) = super::apply_verge_patch_locked(&write, &patch, false).await {
+        // Persistence can fail after the core has already applied a wider route set.
+        if !std::sync::Arc::ptr_eq(&runtime, &Config::runtime().await.data_arc()) {
+            let restore = IVerge {
+                relay_tun_scopes: Some(verge.relay_tun_scopes.clone().unwrap_or_default()),
+                ..IVerge::default()
+            };
+            super::apply_verge_patch_locked(&write, &restore, false).await?;
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::IClashTemp;
+
+    #[test]
+    fn stopped_tun_scope_resave_needs_no_config_update() -> Result<()> {
+        use ProfileTunScope::{Inherit, Off};
+        let mut verge = IVerge::default();
+        let inherited = scope_patch(&verge, "profile".into(), &Inherit, Inherit)?;
+        assert!(inherited.relay_tun_scopes.is_none());
+        verge.relay_tun_scopes = Some([("profile".to_owned(), Off)].into());
+        let disabled = scope_patch(&verge, "profile".into(), &Off, Off)?;
+        assert!(disabled.relay_tun_scopes.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn profile_tun_scope_survives_refresh_and_does_not_change_the_master() -> Result<()> {
+        use ProfileTunScope::{Dns, Inherit, Off};
+        let mut verge: IVerge = serde_yaml_ng::from_str("enable_tun_mode: true")?;
+        assert_eq!(verge.tun_scope_for("lab"), Inherit);
+        for (uid, scope) in [("lab", Dns), ("other", Off)] {
+            let patch = scope_patch(&verge, uid.into(), &Inherit, scope)?;
+            verge.patch_config(&patch);
+            verge = serde_yaml_ng::from_str(&serde_yaml_ng::to_string(&verge)?)?;
+        }
+        assert_eq!(verge.tun_scope_for("lab"), Dns);
+        assert_eq!(verge.tun_scope_for("other"), Off);
+        assert_eq!(verge.tun_scope_for("new"), Inherit);
+        assert!(scope_patch(&verge, "lab".into(), &Inherit, Off).is_err());
+        let reset = scope_patch(&verge, "lab".into(), &Dns, Inherit)?;
+        verge.patch_config(&reset);
+        assert_eq!(verge.tun_scope_for("lab"), Inherit);
+        assert_eq!(verge.tun_scope_for("other"), Off);
+        assert_eq!(verge.enable_tun_mode, Some(true));
+        Ok(())
+    }
+
+    #[test]
+    fn profile_tun_scope_rejects_ambiguous_or_default_routes() {
+        for routes in [
+            vec![],
+            vec!["0.0.0.0/0"],
+            vec!["::/0"],
+            vec!["10.0.0.1/8"],
+            vec!["2001:db8::/32", "2001:db8:0::/32"],
+            vec!["fdfe:dcba:9876::2/128"],
+        ] {
+            let scope = ProfileTunScope::Custom {
+                routes: routes.into_iter().map(str::to_owned).collect(),
+            };
+            assert!(scope.validate().is_err());
+        }
+    }
 
     #[test]
     fn application_edits_preserve_both_upgrade_paths() -> Result<()> {

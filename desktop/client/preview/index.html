@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RelayPilot 4.0 · 独立预览</title>
+    <style>
+      html, body { margin: 0; overflow: hidden; background: #f0f6f4; }
+      #preview { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 18px; background: #0e3e38; color: #e0f8ef; font: 12px 'Microsoft YaHei UI',sans-serif; }
+      #preview b { color: #a8f3d1; font-size: 12px; letter-spacing: .04em; }
+      #preview span { flex: 1; color: #d6eae4; }
+      #preview button { white-space: nowrap; border: 0; background: none; font: inherit; color: inherit; padding: 4px 9px; cursor: pointer; border-radius: 6px; }
+      #preview button:hover { background: #ffffff21; }
+      #root, #root .layout.windows { height: calc(100vh - 36px); }
+      #initial-loading-overlay { position: fixed; inset: 36px 0 0; z-index: 9999; background: #f0f6f4; color: #20554b; display: grid; place-items: center; font: 15px 'Microsoft YaHei UI',sans-serif; }
+      #initial-loading-overlay[data-hidden='true'] { display: none; }
+      #preview-toast { position: fixed; z-index: 20000; bottom: 24px; left: 50%; transform: translateX(-50%); background: #203a36; color: white; padding: 12px 24px; border-radius: 10px; font: 14px 'Microsoft YaHei UI',sans-serif; box-shadow: 0 5px 23px #1232; }
+    </style>
+  </head>
+  <body>
+    <header id="preview">
+      <b>4.0 交互预览</b>
+      <span>示例数据 · 操作只在预览窗口生效，不改变系统网络</span>
+      <button id="preview-theme">切换主题</button>
+      <button id="preview-reset">重置演示</button>
+    </header>
+    <div id="initial-loading-overlay">正在打开 RelayPilot 4.0 …</div>
+    <div id="root"></div>
+    <div id="preview-toast" hidden role="status"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

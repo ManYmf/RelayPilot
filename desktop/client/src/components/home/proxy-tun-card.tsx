@@ -19,7 +19,6 @@ import { useTranslation } from 'react-i18next'
 
 import ProxyControlSwitches from '@/components/shared/proxy-control-switches'
 import { useSystemProxyState } from '@/hooks/use-system-proxy-state'
-import { useTunStatus } from '@/hooks/use-system-state'
 import { showNotice } from '@/services/notice-service'
 
 const LOCAL_STORAGE_TAB_KEY = 'clash-verge-proxy-active-tab'
@@ -163,19 +162,21 @@ const TabDescription: FC<TabDescriptionProps> = memo(
 export const ProxyTunCard: FC = () => {
   const { t } = useTranslation()
   const theme = useTheme()
-  const [activeTab, setActiveTab] = useState<string>(
-    () => localStorage.getItem(LOCAL_STORAGE_TAB_KEY) || 'system',
+  const [activeTab, setActiveTab] = useState<'system' | 'tun'>(() =>
+    localStorage.getItem(LOCAL_STORAGE_TAB_KEY) === 'tun' ? 'tun' : 'system',
   )
 
-  const tun = useTunStatus()
-  // Display the observed OS state, not the requested configuration.
-  const { indicator: systemProxyIndicator } = useSystemProxyState()
+  const {
+    indicator: systemProxyIndicator,
+    owner,
+    tunStatus: tun,
+  } = useSystemProxyState()
 
   const handleError = (err: unknown) => {
     showNotice.error(err)
   }
 
-  const handleTabChange = (tab: string) => {
+  const handleTabChange = (tab: 'system' | 'tun') => {
     setActiveTab(tab)
     localStorage.setItem(LOCAL_STORAGE_TAB_KEY, tab)
   }
@@ -183,9 +184,7 @@ export const ProxyTunCard: FC = () => {
   const tabDescription = useMemo(() => {
     if (activeTab === 'system') {
       return {
-        text: systemProxyIndicator
-          ? t('home.components.proxyTun.status.systemProxyEnabled')
-          : t('home.components.proxyTun.status.systemProxyDisabled'),
+        text: t(`home.relay.owner.${owner ?? 'checking'}`),
         tooltip: t('home.components.proxyTun.tooltips.systemProxy'),
       }
     } else {
@@ -194,7 +193,7 @@ export const ProxyTunCard: FC = () => {
         tooltip: t('home.components.proxyTun.tooltips.tunMode'),
       }
     }
-  }, [activeTab, systemProxyIndicator, tun, t])
+  }, [activeTab, owner, tun, t])
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
@@ -250,11 +249,7 @@ export const ProxyTunCard: FC = () => {
       >
         <ProxyControlSwitches
           onError={handleError}
-          label={
-            activeTab === 'system'
-              ? t('settings.sections.system.toggles.systemProxy')
-              : t('settings.sections.system.toggles.tunMode')
-          }
+          control={activeTab}
           noRightPadding={true}
         />
       </Box>

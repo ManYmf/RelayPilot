@@ -11,6 +11,7 @@ mod profile;
 mod proxy;
 mod tun;
 mod tun_settings;
+pub(crate) mod tun_switch;
 mod window;
 
 // Re-export all functions from modules

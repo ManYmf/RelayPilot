@@ -7,7 +7,7 @@ mod region_filter;
 mod script;
 pub mod seq;
 mod tun;
-mod tun_bypass;
+pub(crate) mod tun_bypass;
 
 use self::{
     chain::{AsyncChainItemFrom as _, ChainItem, ChainType},
@@ -21,7 +21,7 @@ use crate::config::dns::{DnsOverrideState, dns_override_source};
 use crate::core::handle::Handle;
 use crate::utils::dirs;
 use crate::{
-    config::{Config, IProfiles, IVerge, PrfItem},
+    config::{Config, IProfiles, IVerge, PrfItem, ProfileTunScope},
     constants,
     utils::tmpl,
 };
@@ -39,6 +39,7 @@ struct ConfigValues {
     clash_config: Mapping,
     clash_core: Option<String>,
     enable_tun: bool,
+    tun_scope: ProfileTunScope,
     enable_builtin: bool,
     exclude_hong_kong: bool,
     exclude_macau: bool,
@@ -135,6 +136,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
     let exclude_hong_kong = verge_arc.relay_exclude_hong_kong.unwrap_or(false);
     let exclude_macau = verge_arc.relay_exclude_macau.unwrap_or(false);
     let tun_bypass_apps = verge_arc.relay_tun_bypass_apps.clone().unwrap_or_default();
+    let tun_scope = verge_arc.tun_scope_for(profile_uid);
     let visual_rules = verge_arc
         .relay_visual_rules
         .as_ref()
@@ -146,7 +148,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
 
     let (clash_core, enable_tun, enable_builtin, socks_enabled, http_enabled, enable_dns_settings) = (
         Some(verge_arc.get_valid_clash_core()),
-        enable_tun_mode.unwrap_or(false),
+        tun_scope.enabled(enable_tun_mode.unwrap_or(false)),
         enable_builtin_enhanced.unwrap_or(true),
         verge_socks_enabled.unwrap_or(false),
         verge_http_enabled.unwrap_or(false),
@@ -166,6 +168,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
         clash_config,
         clash_core,
         enable_tun,
+        tun_scope,
         enable_builtin,
         exclude_hong_kong,
         exclude_macau,
@@ -939,6 +942,7 @@ pub async fn enhance(
         clash_config,
         clash_core,
         enable_tun,
+        tun_scope,
         enable_builtin,
         exclude_hong_kong,
         exclude_macau,
@@ -1026,9 +1030,8 @@ pub async fn enhance(
 
     notify_discarded_keys(authoritative.overridden(&authoritative, &authoritative.current(&config)));
     let config = authoritative.enforce(config);
-    let config = ensure_lan_bind_address(config);
-
-    let mut config = config;
+    let mut config = ensure_lan_bind_address(config);
+    tun::apply_profile_scope(&mut config, &tun_scope)?;
     let strict = policy.apply(&mut config)?;
     let mut config = cleanup_proxy_groups_except(config, &strict);
     region_filter::apply(&mut config, exclude_hong_kong, exclude_macau)?;

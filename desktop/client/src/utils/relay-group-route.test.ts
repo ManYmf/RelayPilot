@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { smartRoutePath } from './relay-group-route'
+import { eligibleRelayNodes, smartRoutePath } from './relay-group-route'
 
 type Member = { kind: 'node' | 'group'; name: string }
 type Group = {
@@ -23,6 +23,40 @@ const group = (
   members,
 })
 const rule = (proxy: string) => ({ proxy })
+
+it('offers only unambiguous proxy nodes from manual selector groups', () => {
+  const proxy = (name: string) => ({
+    kind: 'node' as const,
+    name,
+    recordId: name,
+  })
+  const selector = {
+    name: 'Work',
+    type: 'Selector',
+    members: [
+      proxy('A'),
+      proxy('B'),
+      { kind: 'group' as const, name: 'B' },
+      proxy('C'),
+      proxy('DIRECT'),
+      proxy('D'),
+      proxy('D'),
+    ],
+  }
+  const records = {
+    A: { type: 'Trojan' },
+    B: { type: 'Vless' },
+    D: { type: 'Vless' },
+    DIRECT: { type: 'Direct' },
+  }
+  expect(eligibleRelayNodes(selector, records)).toEqual([proxy('A')])
+  expect(eligibleRelayNodes({ ...selector, type: 'URLTest' }, records)).toEqual(
+    [],
+  )
+  expect(eligibleRelayNodes({ ...selector, name: 'GLOBAL' }, records)).toEqual(
+    [],
+  )
+})
 
 describe('smartRoutePath: rule mode', () => {
   it('links a group named directly by a rule', () => {

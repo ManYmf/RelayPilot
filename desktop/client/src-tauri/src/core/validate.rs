@@ -97,6 +97,7 @@ impl ValidationErrorKind {
 pub enum ValidationSkipReason {
     Exiting,
     Debounced,
+    Cancelled,
 }
 
 impl fmt::Display for ValidationSkipReason {
@@ -104,6 +105,7 @@ impl fmt::Display for ValidationSkipReason {
         match self {
             Self::Exiting => write!(f, "application is exiting"),
             Self::Debounced => write!(f, "debounced"),
+            Self::Cancelled => write!(f, "cancelled"),
         }
     }
 }

@@ -1,8 +1,9 @@
 use super::{CoreManager, PROFILE_SELECTIONS_PENDING_COMMIT, RunningMode};
 use crate::core::notify::NoticeStatus;
 use crate::core::service::StageRequest;
+use crate::feat::tun_switch::{TunExpansion, has_tun_listener, requested_tun_expansion};
 use crate::{
-    config::{Config, IProfiles, runtime::IRuntime},
+    config::{Config, IProfiles, IVerge, runtime::IRuntime},
     constants::timing,
     core::{
         handle,
@@ -11,7 +12,7 @@ use crate::{
     utils::{dirs, help},
 };
 use anyhow::{Result, anyhow};
-use clash_verge_draft::DraftTransaction;
+use clash_verge_draft::{Draft, DraftTransaction};
 use clash_verge_logging::{Type, logging};
 use clash_verge_service_ipc::StageRuntimeOutcome;
 use scopeguard::defer;
@@ -45,6 +46,10 @@ enum ConfigApplication {
 }
 
 pub(crate) struct ConfigUpdateGuard<'a>(&'a CoreManager);
+
+fn defer_tun_scope_reload(mode: RunningMode, verge: &Draft<IVerge>) -> bool {
+    mode == RunningMode::NotRunning && verge.latest_arc().relay_tun_scopes != verge.data_arc().relay_tun_scopes
+}
 
 impl Drop for ConfigUpdateGuard<'_> {
     fn drop(&mut self) {
@@ -206,14 +211,23 @@ impl CoreManager {
             self.set_last_update(Instant::now());
         }
 
-        self.perform_config_update(None).await
+        self.perform_config_update(None, false).await
     }
 
-    #[tracing::instrument(skip_all, level = "info", fields(profile = ?candidate.current, outcome = tracing::field::Empty))]
     pub(crate) async fn update_config_forced_with_profiles(
         &self,
         candidate: &IProfiles,
         rollback: &IProfiles,
+    ) -> Result<std::result::Result<ConfigUpdateGuard<'_>, ValidationOutcome>> {
+        self.update_config_with_tun_approval(candidate, rollback, None).await
+    }
+
+    #[tracing::instrument(skip_all, level = "info", fields(profile = ?candidate.current, outcome = tracing::field::Empty))]
+    pub(crate) async fn update_config_with_tun_approval(
+        &self,
+        candidate: &IProfiles,
+        rollback: &IProfiles,
+        approval: Option<&TunExpansion>,
     ) -> Result<std::result::Result<ConfigUpdateGuard<'_>, ValidationOutcome>> {
         if handle::Handle::global().is_exiting() {
             return Ok(Err(ValidationOutcome::Skipped {
@@ -232,11 +246,22 @@ impl CoreManager {
                 reason: ValidationSkipReason::Exiting,
             }));
         }
+        // The prompt ran before acquiring ownership. Also guard implicit switches on import and deletion.
+        let expansion = requested_tun_expansion(rollback.current.as_deref(), candidate.current.as_deref()).await;
+        let unconfirmed = expansion.as_ref().filter(|change| Some(*change) != approval);
+        if unconfirmed.is_some_and(|change| !change.listeners_only) {
+            return Ok(Err(ValidationOutcome::invalid_from_message(
+                TunExpansion::blocked_message().await,
+            )));
+        }
         self.set_last_update(Instant::now());
         crate::config::profiles::supersede_selected_activation();
+        // A restore may already have sent its selection to the old core. Drain that
+        // request before reloading, without holding the lock during rollback or restart.
+        drop(crate::config::profiles::NODE_SELECTION_LOCK.lock().await);
 
         let outcome = match PROFILE_SELECTIONS_PENDING_COMMIT
-            .scope(true, self.perform_config_update(Some(candidate)))
+            .scope(true, self.perform_config_update(Some(candidate), unconfirmed.is_some()))
             .await
         {
             Ok(outcome) => outcome,
@@ -269,7 +294,7 @@ impl CoreManager {
     }
 
     async fn restore_profile_config(&self, profiles: &IProfiles) -> Result<()> {
-        let outcome = self.perform_config_update(Some(profiles)).await?;
+        let outcome = self.perform_config_update(Some(profiles), false).await?;
         if outcome.is_valid() {
             crate::config::profiles::restore_selected_nodes().await;
             handle::Handle::refresh_clash();
@@ -302,7 +327,11 @@ impl CoreManager {
         true
     }
 
-    async fn perform_config_update(&self, profiles: Option<&IProfiles>) -> Result<ValidationOutcome> {
+    async fn perform_config_update(
+        &self,
+        profiles: Option<&IProfiles>,
+        check_tun_listeners: bool,
+    ) -> Result<ValidationOutcome> {
         let runtime = Config::runtime().await;
         let transaction = DraftTransaction::begin(vec![&runtime])?;
 
@@ -313,6 +342,11 @@ impl CoreManager {
         if let Err(err) = generate {
             let message: String = err.to_string().into();
             return Ok(ValidationOutcome::invalid_from_message(message));
+        }
+        if check_tun_listeners && has_tun_listener(runtime.latest_arc().config.as_ref()) {
+            return Ok(ValidationOutcome::invalid_from_message(
+                TunExpansion::listener_message().await,
+            ));
         }
 
         self.validate_and_apply(transaction).await
@@ -366,6 +400,12 @@ impl CoreManager {
             return Ok(outcome);
         }
 
+        // Reload failure would restart a stopped core and restore its system proxy.
+        // The patch transaction will commit the validated runtime for the next start.
+        let verge = Config::verge().await;
+        if defer_tun_scope_reload(*self.get_running_mode(), &verge) {
+            return Ok(outcome);
+        }
         let run_path = Config::write_runtime_file(&yaml).await?;
         let previous = self.current_core_readiness_generation();
         let result = self.apply_config(run_path).await;
@@ -485,6 +525,24 @@ mod tests {
     use super::{ConfigApplication, StageAttempt, StageRequest, plan_config_application, stage_with_confirmation};
     use clash_verge_service_ipc::{StageRejection, StageRuntimeOutcome};
     use std::{cell::Cell, time::Duration};
+
+    #[test]
+    fn stopped_tun_scope_edits_wait_for_the_next_core_start() {
+        use super::{Draft, IVerge, RunningMode, defer_tun_scope_reload};
+        use crate::config::ProfileTunScope;
+
+        let verge = Draft::new(IVerge::default());
+        assert!(!defer_tun_scope_reload(RunningMode::NotRunning, &verge));
+        verge.edit_draft(|draft| {
+            draft.relay_tun_scopes = Some([("profile".to_owned(), ProfileTunScope::Off)].into());
+        });
+        assert!(defer_tun_scope_reload(RunningMode::NotRunning, &verge));
+        for mode in [RunningMode::Service, RunningMode::Sidecar] {
+            assert!(!defer_tun_scope_reload(mode, &verge));
+        }
+        verge.apply();
+        assert!(!defer_tun_scope_reload(RunningMode::NotRunning, &verge));
+    }
 
     #[tokio::test(start_paused = true)]
     async fn profile_apply_waits_for_startup_ownership_before_returning_busy() {

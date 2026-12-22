@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 
 #[cfg(windows)]
 mod client;
+pub(crate) mod split;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]

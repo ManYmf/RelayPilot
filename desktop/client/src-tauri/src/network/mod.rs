@@ -1,6 +1,7 @@
 pub(crate) mod control;
 pub(crate) mod coordination;
 pub(crate) mod diagnostics;
+pub(crate) mod trace;
 pub(crate) mod visual;
 
 use parking_lot::RwLock;

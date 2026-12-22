@@ -27,6 +27,7 @@ import {
   type SearchState,
   VirtualList,
 } from '@/components/base'
+import { AppUsage } from '@/components/connection/app-usage'
 import {
   ConnectionDetail,
   ConnectionDetailRef,
@@ -40,6 +41,7 @@ import { ConnectionTable } from '@/components/connection/connection-table'
 import { SiteUsagePanel } from '@/components/connection/site-usage-panel'
 import { useConnectionData } from '@/hooks/use-connection-data'
 import { useConnectionSetting } from '@/hooks/use-connection-setting'
+import { useNetworkCopy } from '@/hooks/use-network-copy'
 import { useTrafficData } from '@/hooks/use-traffic-data'
 import { useVisibility } from '@/hooks/use-visibility'
 import { mutate } from '@/services/mutate'
@@ -83,6 +85,7 @@ const orderFunctionMap = ORDER_OPTIONS.reduce<Record<OrderKey, OrderFunc>>(
 const EMPTY_CONNECTIONS: IConnectionsItem[] = []
 const ConnectionsPage = () => {
   const { t } = useTranslation()
+  const copy = useNetworkCopy()
   const pageVisible = useVisibility()
   const [match, setMatch] = useState<(input: string) => boolean>(
     () => () => true,
@@ -90,7 +93,7 @@ const ConnectionsPage = () => {
   const [hasSearch, setHasSearch] = useState(false)
   const [curOrderOpt, setCurOrderOpt] = useState<OrderKey>('default')
   const [connectionsType, setConnectionsType] = useState<
-    'active' | 'closed' | 'usage'
+    'active' | 'closed' | 'usage' | 'apps'
   >('active')
 
   const {
@@ -108,7 +111,7 @@ const ConnectionsPage = () => {
   const [isColumnManagerOpen, setIsColumnManagerOpen] = useState(false)
 
   const selectedConnections =
-    connectionsType === 'usage'
+    connectionsType === 'usage' || connectionsType === 'apps'
       ? EMPTY_CONNECTIONS
       : connectionsType === 'active'
         ? (connections?.activeConnections ?? EMPTY_CONNECTIONS)
@@ -137,7 +140,7 @@ const ConnectionsPage = () => {
   const detailRef = useRef<ConnectionDetailRef>(null!)
 
   const selectConnectionsType = useCallback(
-    (type: 'active' | 'closed' | 'usage') => {
+    (type: 'active' | 'closed' | 'usage' | 'apps') => {
       if (type === connectionsType) return
       detailRef.current?.close()
       setIsColumnManagerOpen(false)
@@ -177,7 +180,7 @@ const ConnectionsPage = () => {
       full
       title={
         <span style={{ whiteSpace: 'nowrap' }}>
-          {t('connections.page.title')}
+          {t('layout.components.navigation.tabs.connections')}
         </span>
       }
       contentStyle={{
@@ -189,7 +192,8 @@ const ConnectionsPage = () => {
         minHeight: 0,
       }}
       header={
-        connectionsType !== 'usage' && (
+        connectionsType !== 'usage' &&
+        connectionsType !== 'apps' && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             <Box sx={{ mx: 1 }}>
               {t('shared.labels.downloaded')}:{' '}
@@ -268,20 +272,30 @@ const ConnectionsPage = () => {
           >
             {t('connections.usage.title')}
           </Button>
-        </ButtonGroup>
-        {connectionsType !== 'usage' && !isTableLayout && (
-          <BaseStyledSelect
-            value={curOrderOpt}
-            onChange={(e) => setCurOrderOpt(e.target.value as OrderKey)}
+          <Button
+            size="small"
+            variant={connectionsType === 'apps' ? 'contained' : 'outlined'}
+            onClick={() => selectConnectionsType('apps')}
+            sx={{ whiteSpace: 'nowrap' }}
           >
-            {ORDER_OPTIONS.map((option) => (
-              <MenuItem key={option.id} value={option.id}>
-                <span style={{ fontSize: 14 }}>{t(option.labelKey)}</span>
-              </MenuItem>
-            ))}
-          </BaseStyledSelect>
-        )}
-        {connectionsType !== 'usage' && (
+            {copy('应用用量', 'App usage')}
+          </Button>
+        </ButtonGroup>
+        {connectionsType !== 'usage' &&
+          connectionsType !== 'apps' &&
+          !isTableLayout && (
+            <BaseStyledSelect
+              value={curOrderOpt}
+              onChange={(e) => setCurOrderOpt(e.target.value as OrderKey)}
+            >
+              {ORDER_OPTIONS.map((option) => (
+                <MenuItem key={option.id} value={option.id}>
+                  <span style={{ fontSize: 14 }}>{t(option.labelKey)}</span>
+                </MenuItem>
+              ))}
+            </BaseStyledSelect>
+          )}
+        {connectionsType !== 'usage' && connectionsType !== 'apps' && (
           <Box
             sx={{
               flex: 1,
@@ -311,6 +325,11 @@ const ConnectionsPage = () => {
 
       {connectionsType === 'usage' ? (
         <SiteUsagePanel />
+      ) : connectionsType === 'apps' ? (
+        <AppUsage
+          active={connections.activeConnections}
+          closed={connections.closedConnections}
+        />
       ) : !hasTableData ? (
         <BaseEmpty />
       ) : isTableLayout ? (

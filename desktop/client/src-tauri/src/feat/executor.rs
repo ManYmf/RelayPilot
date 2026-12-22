@@ -60,13 +60,29 @@ async fn ensure_effect(
         }
         Effect::SystemProxy => {
             let _lifecycle = manager.lifecycle_lock.lock().await;
-            // Disabling only writes OS state and must remain available when the Core is stopped.
-            if Config::verge()
+            let enabled = Config::verge()
                 .await
                 .latest_arc()
                 .enable_system_proxy
-                .unwrap_or_default()
-            {
+                .unwrap_or_default();
+            #[cfg(windows)]
+            if patch.verge_mixed_port.is_none() {
+                let owner = crate::cmd::proxy_owner::get_relay_proxy_owner().await;
+                let observed = crate::network::control::proxy_enabled(owner);
+                // Editing PAC or bypass rules must not reclaim a proxy the user has changed.
+                if patch.enable_system_proxy.is_none() && observed != Some(enabled) {
+                    proxy_control::stop_guard().await;
+                    // Do not commit a new endpoint while Windows still uses an unverified one.
+                    anyhow::ensure!(
+                        !enabled || (patch.proxy_host.is_none() && patch.proxy_auto_config.is_none()),
+                        "Windows proxy ownership changed"
+                    );
+                    return Ok(());
+                }
+                anyhow::ensure!(observed.is_some(), "Windows proxy ownership changed");
+            }
+            // Disabling only writes OS state and must remain available when the Core is stopped.
+            if enabled {
                 manager.apply_proxy_after_start().await?;
             } else {
                 proxy_control::apply().await?;

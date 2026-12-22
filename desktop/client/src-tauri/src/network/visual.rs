@@ -49,7 +49,7 @@ pub(super) fn valid_domain(name: &str) -> bool {
         })
 }
 
-fn network(value: &str) -> Option<(IpAddr, u32)> {
+pub(crate) fn network(value: &str) -> Option<(IpAddr, u32)> {
     let (address, bits) = value.split_once('/')?;
     let ip = address.parse::<IpAddr>().ok()?;
     let size = bits.parse::<u32>().ok()?;
@@ -81,7 +81,7 @@ fn literal(value: &str) -> bool {
         && !value.chars().any(char::is_control)
 }
 
-fn valid_process(value: &str) -> bool {
+pub(super) fn valid_process(value: &str) -> bool {
     value.len() > 4
         && value.to_ascii_lowercase().ends_with(".exe")
         && !value.contains(['/', '\\', ':', '*', '?', '<', '>', '|', '"'])

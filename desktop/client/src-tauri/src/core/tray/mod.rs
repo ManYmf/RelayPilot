@@ -46,8 +46,13 @@ struct TrayMenuOptions {
     include_proxy_groups: bool,
 }
 
-#[derive(Clone)]
-struct TrayState {}
+#[derive(Clone, Copy)]
+struct TrayState {
+    proxy: Option<bool>,
+    tun: bool,
+    tun_available: bool,
+    tun_active: bool,
+}
 
 enum IconKind {
     Common,
@@ -62,12 +67,37 @@ pub struct Tray {
 }
 
 impl TrayState {
+    async fn read(verge: &IVerge) -> Self {
+        let state = crate::core::runstate::RUN_STATE.state();
+        let tun = verge.enable_tun_mode.unwrap_or(false);
+        #[cfg(windows)]
+        let (proxy, tun_available) = {
+            let owner = cmd::proxy_owner::get_relay_proxy_owner().await;
+            let profiles = Config::profiles().await.latest_arc();
+            let tun_available = state.tun_capable()
+                && !state.op_in_flight
+                && !matches!(state.mode, crate::core::manager::RunningMode::NotRunning)
+                && profiles
+                    .current
+                    .as_deref()
+                    .is_some_and(|uid| !matches!(verge.tun_scope_for(uid), crate::config::ProfileTunScope::Off));
+            (crate::network::control::proxy_enabled(owner), tun_available)
+        };
+        #[cfg(not(windows))]
+        let (proxy, tun_available) = (Some(verge.enable_system_proxy.unwrap_or(false)), state.tun_capable());
+        Self {
+            proxy,
+            tun,
+            tun_available,
+            tun_active: tun && tun_available,
+        }
+    }
+
     async fn get_tray_icon(verge: &IVerge) -> (bool, Cow<'_, [u8]>) {
-        let tun_mode = verge.enable_tun_mode.unwrap_or(false) && crate::core::runstate::RUN_STATE.state().tun_capable();
-        let system_mode = verge.enable_system_proxy.unwrap_or(false);
-        let kind = if tun_mode {
+        let state = Self::read(verge).await;
+        let kind = if state.tun_active {
             IconKind::Tun
-        } else if system_mode {
+        } else if state.proxy == Some(true) {
             IconKind::SysProxy
         } else {
             IconKind::Common
@@ -201,9 +231,7 @@ impl Tray {
         };
 
         let verge = Config::verge().await.latest_arc();
-        let system_proxy = verge.enable_system_proxy.as_ref().unwrap_or(&false);
-        let tun_mode = verge.enable_tun_mode.as_ref().unwrap_or(&false);
-        let tun_mode_available = crate::core::runstate::RUN_STATE.state().tun_capable();
+        let switches = TrayState::read(&verge).await;
         let mode = {
             Config::clash()
                 .await
@@ -225,9 +253,7 @@ impl Tray {
                 create_tray_menu(
                     app_handle,
                     Some(mode.as_str()),
-                    *system_proxy,
-                    *tun_mode,
-                    tun_mode_available,
+                    switches,
                     profiles_preview,
                     TrayMenuOptions {
                         is_lightweight_mode,
@@ -283,8 +309,7 @@ impl Tray {
         let app_handle = handle::Handle::app_handle();
 
         let verge = Config::verge().await.latest_arc();
-        let system_proxy = verge.enable_system_proxy.unwrap_or(false);
-        let tun_mode = verge.enable_tun_mode.unwrap_or(false) && crate::core::runstate::RUN_STATE.state().tun_capable();
+        let switches = TrayState::read(&verge).await;
 
         let switch_str = |flag: bool| {
             if flag { "on" } else { "off" }
@@ -318,9 +343,9 @@ impl Tray {
             "RelayPilot {}\n{}: {}\n{}: {}\n{}: {}",
             reassembled_version,
             sys_proxy_text,
-            switch_str(system_proxy),
+            switches.proxy.map_or("—", switch_str),
             tun_text,
-            switch_str(tun_mode),
+            switch_str(switches.tun_active),
             profile_text,
             current_profile_name
         );
@@ -587,9 +612,7 @@ fn create_proxy_menu_item(
 async fn create_tray_menu(
     app_handle: &AppHandle,
     mode: Option<&str>,
-    system_proxy_enabled: bool,
-    tun_mode_enabled: bool,
-    tun_mode_available: bool,
+    switches: TrayState,
     profiles_preview: Vec<IProfilePreview<'_>>,
     options: TrayMenuOptions,
 ) -> Result<tauri::menu::Menu<Wry>> {
@@ -737,8 +760,8 @@ async fn create_tray_menu(
         app_handle,
         MenuIds::SYSTEM_PROXY,
         &texts.system_proxy,
-        true,
-        system_proxy_enabled,
+        switches.proxy.is_some(),
+        switches.proxy == Some(true),
         hotkeys.get("toggle_system_proxy").copied(),
     )?;
 
@@ -746,8 +769,8 @@ async fn create_tray_menu(
         app_handle,
         MenuIds::TUN_MODE,
         &texts.tun_mode,
-        tun_mode_available,
-        tun_mode_enabled,
+        switches.tun_available || switches.tun,
+        switches.tun,
         hotkeys.get("toggle_tun_mode").copied(),
     )?;
 
@@ -898,7 +921,7 @@ fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
                     let _ = feat::toggle_system_proxy().await;
                 }
                 TrayAction::TunMode => {
-                    let _ = feat::toggle_tun_mode(None).await;
+                    let _ = feat::toggle_tun_mode().await;
                 }
                 TrayAction::MainWindow => {
                     if !lightweight::exit_lightweight_mode().await {
@@ -950,7 +973,7 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
                 let _ = feat::toggle_system_proxy().await;
             }
             MenuIds::TUN_MODE => {
-                feat::toggle_tun_mode(None).await;
+                let _ = feat::toggle_tun_mode().await;
             }
             MenuIds::CLOSE_ALL_CONNECTIONS => {
                 if let Err(err) = handle::Handle::mihomo().close_all_connections().await {

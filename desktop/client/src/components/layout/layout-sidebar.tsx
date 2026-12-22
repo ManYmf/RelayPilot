@@ -1,6 +1,8 @@
 import { DragDropProvider, KeyboardSensor, PointerSensor } from '@dnd-kit/react'
+import { ExpandLessRounded, ExpandMoreRounded } from '@mui/icons-material'
 import {
   Box,
+  Button,
   Divider,
   List,
   Menu,
@@ -9,11 +11,14 @@ import {
 } from '@mui/material'
 import { Fragment, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 
 import relayMark from '@/assets/image/relay-mark.png'
+import { useNetworkCopy } from '@/hooks/use-network-copy'
 import { useVerge } from '@/hooks/use-verge'
 import { useNavMenuOrder } from '@/pages/_layout/hooks'
 import { navItems } from '@/pages/_navigation'
+import { showNotice } from '@/services/notice-service'
 
 import { SortableItem } from '../base'
 
@@ -28,10 +33,22 @@ interface LayoutSidebarProps {
   isCollapsed: boolean
 }
 
+const primary = [
+  '/',
+  '/proxies',
+  '/rules',
+  '/campus',
+  '/mesh',
+  '/diagnostics',
+  '/connections',
+]
 const SENSORS = [PointerSensor, KeyboardSensor]
 
 export const LayoutSidebar = (props: LayoutSidebarProps) => {
   const { isCollapsed } = props
+  const copy = useNetworkCopy()
+  const { pathname } = useLocation()
+  const [expanded, setExpanded] = useState<boolean>()
   const compactHeight = useMediaQuery('(max-height: 760px)')
   const { t } = useTranslation()
   const { verge, mutateVerge, patchVerge } = useVerge()
@@ -101,12 +118,33 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
     void patchVerge({ collapse_navbar: !isCollapsed })
   }, [isCollapsed, patchVerge])
 
-  const systemStart =
-    isDefaultOrder && !menuUnlocked
-      ? menuOrder.findIndex((key) => navItemMap.get(key)?.group === 'system')
-      : -1
-  // Navigation menu items
-  const navMenuItems = menuOrder.map((path, index) => {
+  const home = verge?.home_cards
+  const preferences =
+    home && typeof home === 'object' && !Array.isArray(home) ? home : {}
+  const hidden = (path: string) =>
+    path === '/campus'
+      ? preferences.hideCampus === true
+      : path === '/mesh' && preferences.hideMesh === true
+  const toggleSection = async (key: 'hideMesh' | 'hideCampus') => {
+    setMenuContextPosition(null)
+    try {
+      await patchVerge({
+        home_cards: { ...preferences, [key]: !preferences[key] },
+      })
+    } catch (err) {
+      showNotice.error(err)
+    }
+  }
+  const main = (
+    isDefaultOrder
+      ? primary
+      : menuOrder.filter((path) => primary.includes(path))
+  ).filter((path) => !hidden(path))
+  const extra = menuOrder.filter(
+    (path) => !main.includes(path) && path !== '/settings',
+  )
+  const open = expanded ?? extra.includes(pathname)
+  const renderItem = (path: string, index: number) => {
     const item = navItemMap.get(path)
     if (!item) return null
 
@@ -115,28 +153,6 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
     if (!menuUnlocked) {
       return (
         <Fragment key={item.path}>
-          {isDefaultOrder &&
-            item.group &&
-            (isCollapsed ? (
-              <Divider component="li" sx={{ mx: 2.5, my: 0.5 }} />
-            ) : (
-              <Box
-                component="li"
-                sx={{
-                  mx: 2.5,
-                  mt: 1.25,
-                  mb: 0.4,
-                  color: 'text.secondary',
-                  opacity: 0.78,
-                  fontSize: 10.5,
-                  fontWeight: 700,
-                  letterSpacing: '0.08em',
-                  textTransform: 'uppercase',
-                }}
-              >
-                {t(`center.section.${item.group}`)}
-              </Box>
-            ))}
           <LayoutItem to={item.path} icon={item.icon}>
             {t(item.label)}
           </LayoutItem>
@@ -153,7 +169,7 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
         )}
       </SortableItem>
     )
-  })
+  }
 
   return (
     <div className="layout-content__left">
@@ -225,16 +241,43 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
       {/* Navigation menu */}
       <List className="the-menu" onContextMenu={handleMenuContextMenu}>
         <DragDropProvider sensors={SENSORS} onDragEnd={handleMenuDragEnd}>
-          {systemStart > 0 ? navMenuItems.slice(0, systemStart) : navMenuItems}
+          {menuUnlocked ? (
+            menuOrder.map(renderItem)
+          ) : (
+            <>
+              {main.map(renderItem)}
+              <Divider component="li" sx={{ mx: 2.5, my: 1 }} />
+              <Box component="li" sx={{ px: 1.25 }}>
+                <Button
+                  fullWidth
+                  size="small"
+                  color="inherit"
+                  aria-expanded={open}
+                  aria-label={copy('更多工具', 'More tools')}
+                  onClick={() => setExpanded(!open)}
+                  sx={{
+                    minWidth: 0,
+                    justifyContent: isCollapsed ? 'center' : 'space-between',
+                    px: 1,
+                    color: 'text.secondary',
+                    textTransform: 'none',
+                  }}
+                >
+                  {!isCollapsed && copy('更多工具', 'More tools')}
+                  {open ? <ExpandLessRounded /> : <ExpandMoreRounded />}
+                </Button>
+              </Box>
+              {open && extra.map(renderItem)}
+            </>
+          )}
         </DragDropProvider>
       </List>
-
-      {systemStart > 0 && (
+      {!menuUnlocked && (
         <List
           className="the-menu system-menu"
           onContextMenu={handleMenuContextMenu}
         >
-          {navMenuItems.slice(systemStart)}
+          {renderItem('/settings', 0)}
         </List>
       )}
       {/* Context menu */}
@@ -257,6 +300,16 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
           },
         }}
       >
+        <MenuItem onClick={() => void toggleSection('hideCampus')} dense>
+          {hidden('/campus')
+            ? copy('固定校园网络', 'Pin campus network')
+            : copy('将校园网络移到更多工具', 'Move campus network to tools')}
+        </MenuItem>
+        <MenuItem onClick={() => void toggleSection('hideMesh')} dense>
+          {hidden('/mesh')
+            ? copy('固定远程连接', 'Pin remote access')
+            : copy('将远程连接移到更多工具', 'Move remote access to tools')}
+        </MenuItem>
         <MenuItem onClick={handleToggleNavCollapsed} dense>
           {isCollapsed
             ? t('layout.components.navigation.menu.expandNavBar')

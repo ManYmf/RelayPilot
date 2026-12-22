@@ -35,14 +35,11 @@ import {
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  closeAllConnections,
-  selectNodeForGroup,
-} from 'tauri-plugin-mihomo-api'
+import { closeAllConnections } from 'tauri-plugin-mihomo-api'
 
 import { TooltipIcon } from '@/components/base'
 import { useRuntimeConfig } from '@/hooks/use-clash'
-import { useRecordSelection } from '@/hooks/use-record-selection'
+import { useSelectGroupNode } from '@/hooks/use-proxy-selection'
 import { useAppRefreshers, useProxiesData } from '@/providers/app-data-context'
 import { updateProxyChainConfigInRuntime } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
@@ -341,7 +338,7 @@ export const ProxyChain = ({
   const { refreshProxy } = useAppRefreshers()
   const { data: runtimeConfig } = useRuntimeConfig(true)
   const [isConnecting, setIsConnecting] = useState(false)
-  const recordSelection = useRecordSelection()
+  const selectGroupNode = useSelectGroupNode()
   const markUnsavedChanges = useCallback(() => {
     onMarkUnsavedChanges?.()
   }, [onMarkUnsavedChanges])
@@ -463,23 +460,11 @@ export const ProxyChain = ({
 
         if (targetGroup) {
           try {
-            await mutate(() => selectNodeForGroup(targetGroup, 'DIRECT'), {
-              id: `select-proxy-node:${targetGroup}`,
-              errorNotice: false,
-            })
-            await recordSelection(targetGroup, 'DIRECT')
+            await selectGroupNode(targetGroup, 'DIRECT')
           } catch {
             if (currentProxyChain.length >= 1) {
               try {
-                await mutate(
-                  () =>
-                    selectNodeForGroup(targetGroup, currentProxyChain[0].name),
-                  {
-                    id: `select-proxy-node:${targetGroup}`,
-                    errorNotice: false,
-                  },
-                )
-                await recordSelection(targetGroup, currentProxyChain[0].name)
+                await selectGroupNode(targetGroup, currentProxyChain[0].name)
               } catch {
                 // ignore
               }
@@ -546,16 +531,7 @@ export const ProxyChain = ({
 
       const targetGroup = mode === 'global' ? 'GLOBAL' : selectedGroup
 
-      await mutate(
-        () => selectNodeForGroup(targetGroup || 'GLOBAL', lastNode.name),
-        {
-          id: `select-proxy-node:${targetGroup || 'GLOBAL'}`,
-          errorNotice: false,
-        },
-      )
-      // The chain moves the group like any other selection, so the profile has to learn about
-      // it: what the profile holds is what gets re-applied the next time the core starts.
-      await recordSelection(targetGroup || 'GLOBAL', lastNode.name)
+      await selectGroupNode(targetGroup || 'GLOBAL', lastNode.name)
       localStorage.setItem('proxy-chain-group', targetGroup || 'GLOBAL')
       localStorage.setItem('proxy-chain-exit-node', lastNode.name)
 
@@ -577,7 +553,7 @@ export const ProxyChain = ({
     proxyView,
     selectedGroup,
     onUpdateChain,
-    recordSelection,
+    selectGroupNode,
   ])
 
   // 处理链式代理配置数据

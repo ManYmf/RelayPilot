@@ -1,10 +1,11 @@
 use crate::core::notify::{Refresh, announce};
+#[cfg(windows)]
+use crate::network::control::{ConnectionSwitch, toggle_connection};
 use crate::{
     config::{Config, IVerge, MixedPort},
     core::{
         handle,
         notification::{self, FailedOperation},
-        proxy_control,
     },
     utils::{
         notification::{NotificationEvent, needs_system_notification, notify_event},
@@ -15,14 +16,36 @@ use anyhow::Context as _;
 use clash_verge_logging::{Type, logging};
 use std::env;
 use tauri_plugin_clipboard_manager::ClipboardExt as _;
+use tokio::sync::MutexGuard;
 
+#[cfg(windows)]
+async fn toggle_from_desktop(switch: ConnectionSwitch) -> Option<bool> {
+    match toggle_connection(switch).await {
+        Ok(enabled) => Some(enabled),
+        Err(status) => {
+            logging!(warn, Type::ProxyMode, "Toggle {switch:?} rejected: {status:?}");
+            // CheckMenuItem changes before the native menu callback runs.
+            announce(Refresh::Verge);
+            let tray = crate::core::tray::Tray::global();
+            tray.update_menu_and_icon().await;
+            let _ = tray.update_tooltip().await;
+            None
+        }
+    }
+}
+
+#[cfg(windows)]
 pub async fn toggle_system_proxy() -> Option<bool> {
-    let verge = Config::verge().await;
-    let current = verge.latest_arc().enable_system_proxy.unwrap_or(false);
-    let auto_close_connection = verge.latest_arc().auto_close_connection.unwrap_or(false);
+    toggle_from_desktop(ConnectionSwitch::Proxy).await
+}
 
-    if current
-        && auto_close_connection
+#[cfg(windows)]
+pub async fn toggle_tun_mode() -> Option<bool> {
+    toggle_from_desktop(ConnectionSwitch::Tun).await
+}
+
+pub(crate) async fn close_connections_after_disable() {
+    if Config::verge().await.data_arc().auto_close_connection.unwrap_or(false)
         && let Err(err) = handle::Handle::mihomo().close_all_connections().await
     {
         logging!(
@@ -31,8 +54,37 @@ pub async fn toggle_system_proxy() -> Option<bool> {
             "toggle system proxy: failed to close all connections: {err}"
         );
     }
+}
 
-    let requested = !current;
+pub(crate) async fn apply_system_proxy_locked(write: &MutexGuard<'_, ()>, enabled: bool, restoring: bool) -> bool {
+    let patch = IVerge {
+        enable_system_proxy: Some(enabled),
+        ..IVerge::default()
+    };
+    // A rollback must not retire a pending privilege request from the failed write.
+    let operation = if restoring {
+        FailedOperation::SystemProxyRestore
+    } else {
+        toggle_operation(enabled)
+    };
+    let result = notification::asking_for(
+        operation,
+        Box::pin(super::apply_verge_patch_locked(write, &patch, false)),
+    )
+    .await;
+    if let Err(error) = result {
+        logging!(error, Type::ProxyMode, "System proxy change failed: {error:#}");
+        if !restoring {
+            report_toggle_failure(&error).await;
+        }
+        return false;
+    }
+    true
+}
+
+#[cfg(not(windows))]
+pub async fn toggle_system_proxy() -> Option<bool> {
+    let requested = !Config::verge().await.data_arc().enable_system_proxy.unwrap_or(false);
     let patch_result = notification::asking_for(
         toggle_operation(requested),
         Box::pin(super::patch_verge(
@@ -46,7 +98,12 @@ pub async fn toggle_system_proxy() -> Option<bool> {
     .await;
 
     match patch_result {
-        Ok(_) => Some(requested),
+        Ok(_) => {
+            if !requested {
+                close_connections_after_disable().await;
+            }
+            Some(requested)
+        }
         Err(err) => {
             logging!(error, Type::ProxyMode, "toggle system proxy failed: {err:#}");
             report_toggle_failure(&err).await;
@@ -56,7 +113,7 @@ pub async fn toggle_system_proxy() -> Option<bool> {
 }
 
 async fn report_toggle_failure(error: &anyhow::Error) {
-    let recorded = proxy_control::is_reportable(error);
+    let recorded = crate::core::proxy_control::is_reportable(error);
 
     if recorded && needs_system_notification(WindowManager::get_main_window_state()) {
         notify_event(NotificationEvent::SystemProxyFailed).await;
@@ -71,7 +128,8 @@ const fn toggle_operation(requested: bool) -> FailedOperation {
     }
 }
 
-pub async fn toggle_tun_mode(not_save_file: Option<bool>) -> bool {
+#[cfg(not(windows))]
+pub async fn toggle_tun_mode() -> Option<bool> {
     let current = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
     let enable = !current;
 
@@ -80,18 +138,18 @@ pub async fn toggle_tun_mode(not_save_file: Option<bool>) -> bool {
             enable_tun_mode: Some(enable),
             ..IVerge::default()
         },
-        not_save_file.unwrap_or(false),
+        false,
     )
     .await
     {
         Ok(_) => {
             announce(Refresh::Verge);
             // Reconciliation may immediately disable unavailable TUN; report the resulting state.
-            Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false)
+            Some(Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false))
         }
         Err(err) => {
             logging!(error, Type::ProxyMode, "toggle tun mode failed: {err:#}");
-            current
+            None
         }
     }
 }

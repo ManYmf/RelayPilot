@@ -162,10 +162,8 @@ export function planScene(
     if (!before.profile) blocked.add('profile')
     if (!before.coreReady) blocked.add('core')
   }
-  if (changes.includes('tun')) {
-    if (!before.coreReady) blocked.add('core')
-    if (change.tun && !before.tunReady) blocked.add('tun')
-  }
+  if (changes.includes('tun') && change.tun && !before.tunReady)
+    blocked.add('tun')
   if (
     changes.includes('campusAuto') &&
     change.campusAuto &&

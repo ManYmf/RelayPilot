@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Mapping;
 use smartstring::alias::String;
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 use tokio::fs;
 // TODO, use other re-export
 use reqwest_dav::re_exports::url::form_urlencoded;
@@ -22,6 +22,22 @@ pub(super) fn normalize_profile_home_url(raw: &str) -> Option<String> {
 
     url.host_str()?;
     Some(url.to_string().into())
+}
+
+pub(crate) const MAX_RELAY_GROUPS: usize = 4;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayGroupPolicy {
+    pub strategy: Option<crate::network::control::LineStrategy>,
+    pub hold_seconds: u32,
+    pub locked: bool,
+}
+
+impl RelayGroupPolicy {
+    pub(crate) fn valid(self) -> bool {
+        self.hold_seconds <= 3600 && self.strategy.is_none_or(|strategy| strategy.valid())
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default, specta::Type)]
@@ -53,6 +69,9 @@ pub struct PrfItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[specta(type = Option<std::string::String>)]
     pub smart_group: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay_groups: Option<BTreeMap<std::string::String, RelayGroupPolicy>>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extra: Option<PrfExtra>,
@@ -203,6 +222,7 @@ impl PrfItem {
             url: None,
             selected: None,
             smart_group: None,
+            relay_groups: None,
             extra: None,
             option: Some(PrfOption {
                 update_interval,
@@ -356,6 +376,7 @@ impl PrfItem {
             url: Some(url.as_str().into()),
             selected: None,
             smart_group: None,
+            relay_groups: None,
             extra,
             option: Some(PrfOption {
                 update_interval,

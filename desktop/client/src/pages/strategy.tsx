@@ -19,7 +19,9 @@ import { useNavigate } from 'react-router'
 import { BasePage } from '@/components/base'
 import { LineWeights } from '@/components/center/line-weights'
 import { CardGrid, Panel } from '@/components/center/panel'
+import { RelayGroups } from '@/components/center/relay-groups'
 import { RelaySwitchHistory } from '@/components/home/relay-switch-history'
+import { useNetworkCopy } from '@/hooks/use-network-copy'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useVisibility } from '@/hooks/use-visibility'
 import { getRelayMonitorStatus } from '@/services/cmds'
@@ -37,9 +39,11 @@ import { navigationItems } from './_navigation-meta'
 
 export default function StrategyPage() {
   const { t } = useTranslation()
+  const copy = useNetworkCopy()
   const navigate = useNavigate()
   const { current } = useProfiles()
   const [weights, setWeights] = useState<CustomStrategy>()
+  const [selection, setSelection] = useState<{ uid: string; group: string }>()
   const visible = useVisibility()
   const { data, error, isPending } = useQuery({
     queryKey: 'relaypilot-line',
@@ -47,14 +51,17 @@ export default function StrategyPage() {
     retry: 1,
     enabled: visible,
     refetchOnWindowFocus: true,
-    refetchInterval: current?.smart_group ? 4000 : false,
+    refetchInterval: current?.uid ? 4000 : false,
   })
-  const active =
-    data &&
-    data.profileUid === current?.uid &&
-    data.group === current.smart_group
-  const line = active && data.stage === 'monitoring' ? data.quality : null
-  const ms = (n: number | null) => (n == null ? '—' : n + ' ms')
+  const active = current?.uid && data?.profileUid === current.uid ? data : null
+  const uid = active?.profileUid
+  const selected =
+    active?.groups.find(
+      (row) =>
+        selection && selection.uid === uid && selection.group === row.group,
+    ) ?? active?.groups[0]
+  const line = selected?.stage === 'monitoring' ? selected.quality : null
+  const ms = (n: number | null) => (n == null ? '—' : `${n} ms`)
   return (
     <BasePage
       title={t(navigationItems.strategy.label)}
@@ -71,25 +78,37 @@ export default function StrategyPage() {
     >
       <Stack spacing={1.5}>
         <Panel
-          title={t('center.line.summary')}
+          title={copy('分业务智能选线', 'Smart routing by group')}
           action={
             <Typography variant="body2" color="text.secondary">
               {current?.name}
             </Typography>
           }
         >
+          {active && uid && !error && (
+            <RelayGroups
+              key={uid}
+              status={active}
+              selected={selected?.group}
+              onSelect={(group) => setSelection({ uid, group })}
+            />
+          )}
           {isPending ? (
             <LinearProgress />
           ) : error ? (
             <Alert severity="warning">{t('center.fetchError')}</Alert>
-          ) : !current?.smart_group ? (
+          ) : !current?.uid ? (
+            <Alert severity="info">
+              {t('proxies.page.smartGroup.noProfile')}
+            </Alert>
+          ) : active && !selected ? (
             <Alert severity="info">{t('center.line.noGroup')}</Alert>
           ) : !line ? (
             <Typography variant="body2">{t('center.line.waiting')}</Typography>
           ) : (
             <>
               <Typography variant="body2" sx={{ fontWeight: 650 }}>
-                {data?.group} · {data?.node}
+                {selected?.group} · {selected?.node}
               </Typography>
               <Box
                 sx={{
@@ -108,7 +127,7 @@ export default function StrategyPage() {
                       'misses',
                       line.failureRate == null
                         ? '—'
-                        : (line.failureRate * 100).toFixed(1) + '%',
+                        : `${(line.failureRate * 100).toFixed(1)}%`,
                     ],
                   ] as const
                 ).map(([key, value]) => (
@@ -140,15 +159,26 @@ export default function StrategyPage() {
                 <Alert severity="warning">{t('center.line.unavailable')}</Alert>
               )}
               <Typography variant="caption" color="text.secondary">
-                {t('center.line.explain', {
-                  count: line.samples,
-                  interval: data?.surveySeconds ?? '—',
-                })}
+                {selected?.policy?.locked
+                  ? copy(
+                      `近 5 分钟完成 ${line.samples} 轮双目标探测。已锁定为手动选线，断线也不会自动切换。`,
+                      `${line.samples} dual-target checks in 5 minutes. Manual selection is locked, even during outages.`,
+                    )
+                  : t('center.line.explain', {
+                      count: line.samples,
+                      interval: selected?.surveySeconds ?? '—',
+                    })}
               </Typography>
             </>
           )}
         </Panel>
-        <Panel title={t('center.line.strategy')} hint={t('center.line.hint')}>
+        <Panel
+          title={copy('全局选线偏好', 'Global line preference')}
+          hint={copy(
+            '适用于跟随全局偏好的策略组。每次故障切换前都会复测当前线路和备选线路。',
+            'Applies to groups using the global preference. Both lines are retested before failover.',
+          )}
+        >
           <CardGrid>
             {[...strategies, 'custom' as const].map((strategy) => {
               const selected =

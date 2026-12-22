@@ -1,17 +1,22 @@
 import {
   ChevronRightRounded,
   HubOutlined,
+  LanguageRounded,
+  PublicRounded,
   SchoolOutlined,
 } from '@mui/icons-material'
 import { Button } from '@mui/material'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 
+import { useNetworkCopy } from '@/hooks/use-network-copy'
 import { useRecentObservation } from '@/hooks/use-recent-observation'
 import { navigationItems } from '@/pages/_navigation-meta'
+import { useClashConfigData, useRulesData } from '@/providers/app-data-context'
 import { getNetworkOverview } from '@/services/cmds'
 import { useQuery } from '@/services/query-client'
 import { networkStatus } from '@/utils/network-status'
+import { routeSummary } from '@/utils/network-summary'
 
 export type NetworkPins = { pinCampus: boolean; pinMesh: boolean }
 
@@ -38,10 +43,38 @@ export function NetworkShortcuts({
     !error && campusFresh,
     !error && meshFresh,
   )
-  if (!pinCampus && !pinMesh && !showCampus && !showMesh) return null
+  const copy = useNetworkCopy()
+  const { clashConfig } = useClashConfigData()
+  const { rules, hasRulesSnapshot } = useRulesData()
+  const summary = routeSummary(
+    clashConfig?.mode?.toLowerCase(),
+    hasRulesSnapshot ? rules : undefined,
+  )
 
   return (
     <div className="relay-overview__networks">
+      <Button
+        startIcon={<LanguageRounded />}
+        endIcon={<ChevronRightRounded />}
+        onClick={() => navigate(navigationItems.rules.path)}
+      >
+        {copy('国内规则', 'CN rules')}
+        <strong>{summary.domestic ?? copy('按订阅', 'Profile')}</strong>
+      </Button>
+      <Button
+        startIcon={<PublicRounded />}
+        endIcon={<ChevronRightRounded />}
+        onClick={() => navigate(navigationItems.proxies.path)}
+      >
+        {summary.international
+          ? copy('境外规则', 'Overseas rules')
+          : copy('默认规则', 'Fallback rule')}
+        <strong>
+          {summary.international ??
+            summary.fallback ??
+            copy('按订阅', 'Profile')}
+        </strong>
+      </Button>
       {(pinMesh || showMesh) && (
         <Button
           startIcon={<HubOutlined />}

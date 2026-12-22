@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 
 import { BasePage } from '@/components/base'
+import { NetworkPath } from '@/components/center/network-path'
 import { Panel } from '@/components/center/panel'
 import { useRecentObservation } from '@/hooks/use-recent-observation'
 import { copyReport, diagnose, saveReport } from '@/services/diagnostics'
@@ -163,6 +164,7 @@ export default function DiagnosticsPage() {
       contentStyle={{ padding: '4px 8px 16px', boxSizing: 'border-box' }}
     >
       <Stack spacing={1.5}>
+        <NetworkPath />
         <Panel>
           <Stack spacing={1.5}>
             <Stack

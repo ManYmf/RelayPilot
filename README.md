@@ -1,5 +1,13 @@
 # RelayPilot
 
+## 4.0 Beta 1 · Windows x64 预发布版
+
+[4.0.0-beta.1 发行页与校验文件](https://github.com/ManYmf/RelayPilot/releases/tag/v4.0.0-beta.1) · [新功能与验证范围](./desktop/使用说明.md#40-beta-1) · [独立界面预览](./desktop/client/preview/README.md)
+
+**仅在独立测试机或虚拟机安装 Beta。** 安装会沿用 3.1.1 的程序目录、用户配置和服务，不能与正在使用的 VPN 并行。只想查看界面时可构建独立离线预览。正式版和应用内自动更新仍为 3.1.1。
+
+## 3.1.1 正式版
+
 **[一键安装 RelayPilot 3.1.1 正式版 · Windows x64](https://github.com/ManYmf/RelayPilot/releases/download/v3.1.1/RelayPilot_3.1.1_x64-setup.exe)** · [发行说明与 SHA-256](https://github.com/ManYmf/RelayPilot/releases/tag/v3.1.1) · [使用说明](./desktop/使用说明.md)
 
 RelayPilot 在「控制中心」集中管理系统代理、TUN、南大 VPN、虚拟内网和远程工作区，支持 Clash/Mihomo 订阅、WireGuard 配置、可视化分流、智能选线和网站用量统计。

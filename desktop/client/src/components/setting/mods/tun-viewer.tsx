@@ -29,6 +29,7 @@ import {
   Switch,
   TooltipIcon,
 } from '@/components/base'
+import { useNetworkCopy } from '@/hooks/use-network-copy'
 import {
   getTunSettings,
   listTunBypassApps,
@@ -100,6 +101,7 @@ const defaultTunValues = toTunValues({ tun: {}, bypassApps: [] })
 
 export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const { t } = useTranslation()
+  const copy = useNetworkCopy()
 
   const [saved, setSaved] = useState<TunSettings>()
   const [saving, setSaving] = useState(false)
@@ -266,6 +268,12 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
       onCancel={() => !saving && setOpen(false)}
       onOk={onSave}
     >
+      <Typography variant="body2" color="text.secondary">
+        {copy(
+          '这里设置所有订阅共用的 TUN 参数。可在规则页单独设置当前订阅的接管范围。仅 DNS 和自定义范围会覆盖网卡名称、DNS 模式和自动路由等参数。',
+          'These TUN settings are shared. Edit per-profile coverage on the Rules page. DNS-only and custom coverage override the device name, DNS mode and automatic routing.',
+        )}
+      </Typography>
       <List>
         <ListItem sx={{ padding: '5px 2px' }}>
           <ListItemText primary={t('settings.modals.tun.fields.stack')} />

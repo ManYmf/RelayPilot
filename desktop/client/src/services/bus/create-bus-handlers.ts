@@ -52,7 +52,7 @@ export const createEventBus = (deps: BusHandlerDeps) => {
     expireDiagnosis()
     lastProfileId = newProfileId
     lastProfileChangeTime = now
-    deps.revalidateKeys(['getProfiles'])
+    deps.revalidateKeys(['getProfiles', 'relaypilot-controls'])
   }
 
   const handleRefreshProxyConfig = () => {
@@ -78,11 +78,16 @@ export const createEventBus = (deps: BusHandlerDeps) => {
     },
     'verge://refresh-verge-config': () => {
       expireDiagnosis()
-      deps.revalidateKeys(['getVergeConfig', 'getSystemProxy', 'getAutoProxy'])
+      deps.revalidateKeys([
+        'getVergeConfig',
+        'getSystemProxy',
+        'getAutoProxy',
+        'relaypilot-controls',
+      ])
     },
     'verge://refresh-profiles': () => {
       expireDiagnosis()
-      deps.revalidateKeys(['getProfiles'])
+      deps.revalidateKeys(['getProfiles', 'relaypilot-controls'])
     },
     'verge://refresh-proxy-config': handleRefreshProxyConfig,
     'verge://notice-message': (payload) => deps.handleNotice(payload),
@@ -99,6 +104,7 @@ export const createEventBus = (deps: BusHandlerDeps) => {
     'verge://run-state-changed': (payload) => {
       expireDiagnosis()
       deps.dispatch({ type: 'runState/loaded', runState: payload })
+      deps.revalidateKeys(['relaypilot-controls'])
       // A running core resolves every failure shown before it.
       if (payload.mode !== 'NotRunning') forgetShownStartupError()
     },

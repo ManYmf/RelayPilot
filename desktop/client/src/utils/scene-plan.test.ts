@@ -217,14 +217,14 @@ describe('blockers', () => {
     expect(plan.blocked).toEqual(['core', 'tun'])
   })
 
-  it('blocks disabling TUN when the core is not ready', () => {
+  it('allows disabling TUN without a running core or profile', () => {
     const plan = planScene(
-      controls({ tun: true, tunReady: false, coreReady: false }),
+      controls({ tun: true, tunReady: false, coreReady: false, profile: null }),
       change({ tun: false }),
     )
 
     expect(plan.changes).toEqual(['tun'])
-    expect(plan.blocked).toEqual(['core'])
+    expect(plan.blocked).toEqual([])
   })
 
   it('blocks enabling campus automation when the client is missing', () => {

@@ -524,6 +524,8 @@
 
       strong {
         margin-inline-start: auto;
+        min-width: 0;
+        overflow-wrap: anywhere;
         padding-inline-start: 12px;
         color: #c8dfd5;
         font-weight: 650;

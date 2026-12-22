@@ -4,24 +4,31 @@ import {
   PowerSettingsNewRounded,
 } from '@mui/icons-material'
 import { Box, Button, Stack, Typography } from '@mui/material'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 
+import { useNetworkCopy } from '@/hooks/use-network-copy'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useSystemProxyState } from '@/hooks/use-system-proxy-state'
-import { useSystemState, useTunStatus } from '@/hooks/use-system-state'
+import { useSystemState } from '@/hooks/use-system-state'
 import { useTrafficData } from '@/hooks/use-traffic-data'
+import { useVerge } from '@/hooks/use-verge'
 import { useVisibility } from '@/hooks/use-visibility'
 import {
   useClashConfigData,
   useProxiesData,
   useRulesData,
 } from '@/providers/app-data-context'
-import { getRelayMonitorStatus, getRelayProxyOwner } from '@/services/cmds'
+import { getRelayMonitorStatus } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
 import { useQuery } from '@/services/query-client'
 import parseTraffic from '@/utils/parse-traffic'
+import {
+  dnsOnlyCapture,
+  profileTunScope,
+  tunScopeLabel,
+} from '@/utils/profile-tun-scope'
 import { smartRoutePath } from '@/utils/relay-group-route'
 import { strategyId } from '@/utils/scene-plan'
 
@@ -32,30 +39,27 @@ export function RelayOverview(pins: NetworkPins) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { current, profiles } = useProfiles()
-  const { toggleSystemProxy } = useSystemProxyState()
+  const {
+    toggleSystemProxy,
+    owner,
+    pending,
+    proxyDisabled,
+    tunStatus: tun,
+  } = useSystemProxyState()
+  const { verge } = useVerge()
+  const copy = useNetworkCopy()
+  const scope = profileTunScope(verge, current?.uid)
   const { runState, isLoading } = useSystemState()
-  const tun = useTunStatus()
+
   const visible = useVisibility()
   const {
     response: { data: traffic },
   } = useTrafficData({ enabled: visible })
-  const [pending, setPending] = useState(false)
-  const ready = !isLoading && runState.mode !== 'NotRunning'
-  const {
-    data: observed,
-    error: ownerError,
-    refetch: refreshOwner,
-  } = useQuery({
-    queryKey: ['relay-proxy-owner'],
-    queryFn: getRelayProxyOwner,
-    enabled: visible,
-    refetchInterval: 4000,
-    refetchOnWindowFocus: true,
-    retry: 1,
-  })
-  const owner = ownerError ? 'unknown' : observed
+  const ready =
+    !isLoading && runState.mode !== 'NotRunning' && !runState.opInFlight
   const merged = owner === 'merged'
-  const smartGroup = current?.smart_group
+  const smartGroup =
+    current?.smart_group || Object.keys(current?.relay_groups ?? {})[0]
   const { data: monitor, error: monitorError } = useQuery({
     queryKey: ['relay-monitor', current?.uid, smartGroup],
     queryFn: getRelayMonitorStatus,
@@ -64,13 +68,18 @@ export function RelayOverview(pins: NetworkPins) {
     refetchOnWindowFocus: true,
     retry: 1,
   })
-  const monitoring =
-    !monitorError &&
-    monitor?.stage === 'monitoring' &&
-    monitor.profileUid === current?.uid &&
-    monitor.group === smartGroup
+  const monitored =
+    !monitorError && monitor && monitor.profileUid === current?.uid
+      ? monitor.groups.find((group) => group.group === smartGroup)
+      : undefined
+  const monitoring = monitored?.stage === 'monitoring'
+  const strategy = monitored?.policy?.strategy ?? monitor?.strategy
   const { proxyView, isProxyViewError } = useProxiesData()
   const { clashConfig } = useClashConfigData()
+  const tunMode =
+    scope.mode === 'inherit' && dnsOnlyCapture(clashConfig?.tun)
+      ? 'dns'
+      : scope.mode
   const { rules, hasRulesSnapshot } = useRulesData()
   const route = useMemo(() => {
     if (!smartGroup || !ready || !proxyView || isProxyViewError)
@@ -98,15 +107,10 @@ export function RelayOverview(pins: NetworkPins) {
       navigate('/profile')
       return
     }
-    setPending(true)
     try {
-      const actual = await getRelayProxyOwner()
-      if (actual === owner) await toggleSystemProxy(actual !== 'merged')
-      await refreshOwner()
+      await toggleSystemProxy(!merged)
     } catch (error) {
       showNotice.error(error)
-    } finally {
-      setPending(false)
     }
   }
 
@@ -114,7 +118,7 @@ export function RelayOverview(pins: NetworkPins) {
     <Box
       component="section"
       className="relay-overview"
-      aria-label={t('layout.components.navigation.tabs.proxies')}
+      aria-label={copy('系统代理', 'System proxy')}
     >
       <Stack
         direction="row"
@@ -131,7 +135,8 @@ export function RelayOverview(pins: NetworkPins) {
           variant="body2"
           sx={{ fontWeight: 650, letterSpacing: '0.03em', color: '#cef5e2' }}
         >
-          {t('center.home.net')}
+          {copy('网络概览', 'Network overview')} ·{' '}
+          {clashConfig?.mode?.toUpperCase() || '—'}
         </Typography>
         <ScenePicker />
       </Stack>
@@ -145,9 +150,12 @@ export function RelayOverview(pins: NetworkPins) {
                   : 'relay-dot'
               }
             />
-            {t('layout.components.navigation.tabs.proxies')}
+            {copy('系统代理', 'System proxy')}
             <span className={`relay-overview__tun relay-overview__tun--${tun}`}>
-              TUN · {t(`home.relay.tun.${tun}`)}
+              TUN ·{' '}
+              {tun === 'enabled'
+                ? tunScopeLabel(tunMode, copy)
+                : t(`home.relay.tun.${tun}`)}
             </span>
           </Typography>
           <Typography
@@ -159,7 +167,7 @@ export function RelayOverview(pins: NetworkPins) {
               ? t(
                   ready
                     ? 'center.home.active'
-                    : isLoading
+                    : isLoading || runState.opInFlight
                       ? 'home.relay.owner.checking'
                       : 'center.home.down',
                 )
@@ -168,9 +176,10 @@ export function RelayOverview(pins: NetworkPins) {
           <Typography component="div" className="relay-overview__profile">
             {current?.name || t('home.relay.noProfile')}
             {monitoring &&
-              monitor.quality?.medianMs != null &&
-              ' · ' + monitor.quality.medianMs + ' ms'}
+              monitored.quality?.medianMs != null &&
+              ' · ' + monitored.quality.medianMs + ' ms'}
             {!isLoading &&
+              !runState.opInFlight &&
               !ready &&
               tun !== 'offline' &&
               ` · ${t('home.relay.state.offline')}`}
@@ -181,11 +190,7 @@ export function RelayOverview(pins: NetworkPins) {
           className="relay-overview__connect"
           startIcon={<PowerSettingsNewRounded />}
           onClick={changeProxy}
-          disabled={
-            pending ||
-            (!needsProfile && owner !== 'disabled' && !merged) ||
-            (!needsProfile && (!owner || (!merged && (!ready || !hasProfile))))
-          }
+          disabled={pending || (!needsProfile && proxyDisabled)}
         >
           {t(
             pending
@@ -206,15 +211,15 @@ export function RelayOverview(pins: NetworkPins) {
             {smartGroup
               ? t(monitoring ? 'home.relay.detecting' : 'home.relay.waiting', {
                   group: smartGroup,
-                  node: monitor?.node || '—',
+                  node: monitored?.node || '—',
                 })
               : t('home.relay.manual')}
           </span>
           {smartGroup && (
             <div className="relay-overview__path">
               {monitoring &&
-                monitor.strategy &&
-                t(`center.strategy.${strategyId(monitor.strategy)}`) + ' · '}
+                strategy &&
+                t(`center.strategy.${strategyId(strategy)}`) + ' · '}
               {t(`home.relay.path.${route}`)}
             </div>
           )}

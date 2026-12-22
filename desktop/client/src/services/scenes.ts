@@ -59,12 +59,11 @@ function invalidateControls() {
     ['getClashMode'],
     ['getSystemProxy'],
     ['getAutoProxy'],
-    ['relay-proxy-owner'],
+    ['relaypilot-controls'],
     'relaypilot-network-overview',
     'relaypilot-campus-status',
     'relaypilot-mesh-status',
     'relaypilot-line',
-    'relaypilot-controls',
   ]).catch(() => {})
 }
 

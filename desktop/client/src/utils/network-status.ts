@@ -6,7 +6,7 @@ export function tunStatus(
     RunStateView,
     'mode' | 'tunCapable' | 'service' | 'opInFlight'
   > | null,
-) {
+): 'unknown' | 'disabled' | 'offline' | 'enabled' | 'unavailable' {
   if (configured === undefined) return 'unknown'
   if (!configured) return 'disabled'
   if (!runtime || runtime.opInFlight) return 'unknown'

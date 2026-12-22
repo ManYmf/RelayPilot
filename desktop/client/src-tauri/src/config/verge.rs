@@ -9,6 +9,43 @@ use clash_verge_logging::{Type, logging};
 use log::LevelFilter;
 use serde::{Deserialize, Serialize};
 use smartstring::alias::String;
+use std::collections::BTreeMap;
+
+#[derive(Default, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
+#[serde(tag = "mode", rename_all = "camelCase")]
+pub enum ProfileTunScope {
+    #[default]
+    Inherit,
+    Off,
+    Dns,
+    Custom {
+        routes: Vec<std::string::String>,
+    },
+    Global,
+}
+
+impl ProfileTunScope {
+    pub(crate) const DNS_ROUTES: [&'static str; 2] = ["198.19.255.254/32", "fdfe:dcba:9876::2/128"];
+
+    pub(crate) const fn enabled(&self, master: bool) -> bool {
+        master && !matches!(self, Self::Off)
+    }
+
+    pub(crate) fn validate(&self) -> Result<()> {
+        let Self::Custom { routes } = self else { return Ok(()) };
+        anyhow::ensure!((1..=128).contains(&routes.len()), "Specify 1–128 TUN networks");
+        let mut seen = std::collections::HashSet::new();
+        for route in Self::DNS_ROUTES
+            .into_iter()
+            .chain(routes.iter().map(std::string::String::as_str))
+        {
+            let cidr = crate::network::visual::network(route)
+                .ok_or_else(|| anyhow::anyhow!("Expected a non-default IPv4 or IPv6 network address"))?;
+            anyhow::ensure!(seen.insert(cidr), "Duplicate TUN network");
+        }
+        Ok(())
+    }
+}
 
 /// ### `verge.yaml` schema
 #[derive(Default, Debug, Clone, Deserialize, Serialize, specta::Type)]
@@ -151,6 +188,9 @@ pub struct IVerge {
     pub relay_tun_bypass_apps: Option<Vec<String>>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay_tun_scopes: Option<BTreeMap<std::string::String, ProfileTunScope>>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub relay_strategy: Option<crate::network::control::LineStrategy>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -281,6 +321,14 @@ pub struct IVergeTheme {
 
 impl IVerge {
     pub const VALID_CLASH_CORES: &'static [&'static str] = &["verge-mihomo", "verge-mihomo-alpha"];
+
+    pub fn tun_scope_for(&self, profile_uid: &str) -> ProfileTunScope {
+        self.relay_tun_scopes
+            .as_ref()
+            .and_then(|all| all.get(profile_uid))
+            .cloned()
+            .unwrap_or_default()
+    }
 
     pub async fn validate_and_fix_config() -> Result<()> {
         let config_path = dirs::verge_path()?;
@@ -527,6 +575,7 @@ impl IVerge {
         patch!(relay_exclude_hong_kong);
         patch!(relay_exclude_macau);
         patch!(relay_tun_bypass_apps);
+        patch!(relay_tun_scopes);
         patch!(relay_strategy);
         patch!(relay_visual_rules);
         patch!(proxy_layout_column);

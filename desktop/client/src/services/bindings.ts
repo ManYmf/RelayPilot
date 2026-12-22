@@ -25,6 +25,9 @@ export const commands = {
   checkWindowsSshUpdates: () =>
     __TAURI_INVOKE<WindowsSshUpdates>('check_windows_ssh_updates'),
   getCampusStatus: () => __TAURI_INVOKE<CampusStatus>('get_campus_status'),
+  getCampusSplit: () => __TAURI_INVOKE<CampusSplit>('get_campus_split'),
+  controlCampusSplit: (profile: string, action: SplitAction) =>
+    __TAURI_INVOKE<CampusSplit>('control_campus_split', { profile, action }),
   openCampusClient: () => __TAURI_INVOKE<CampusStatus>('open_campus_client'),
   setCampusEnabled: (enabled: boolean) =>
     __TAURI_INVOKE<CampusStatus>('set_campus_enabled', { enabled }),
@@ -51,6 +54,12 @@ export const commands = {
   ) => __TAURI_INVOKE<null>('save_visual_routes', { profile, expected, rules }),
   diagnoseDns: (host: string) =>
     __TAURI_INVOKE<DnsCheck>('diagnose_dns', { host }),
+  previewNetworkPath: (profile: string, query: string, process: boolean) =>
+    __TAURI_INVOKE<PathPreview>('preview_network_path', {
+      profile,
+      query,
+      process,
+    }),
   networkContext: (networks: boolean, editor: boolean) =>
     __TAURI_INVOKE<NetworkContext>('network_context', { networks, editor }),
   openRemoteProject: (
@@ -92,6 +101,26 @@ export const commands = {
     __TAURI_INVOKE<SiteUsagePage>('get_relay_site_usage', { period, offset }),
   getRelayMonitorStatus: () =>
     __TAURI_INVOKE<RelayMonitorStatus>('get_relay_monitor_status'),
+  setRelayGroupPolicy: (
+    profileUid: string,
+    group: string,
+    policy: {
+      strategy: LineStrategy | null
+      holdSeconds: number
+      locked: boolean
+    } | null,
+  ) =>
+    __TAURI_INVOKE<null>('set_relay_group_policy', {
+      profileUid,
+      group,
+      policy,
+    }),
+  selectRelayGroupNode: (profileUid: string, group: string, node: string) =>
+    __TAURI_INVOKE<null>('select_relay_group_node', {
+      profileUid,
+      group,
+      node,
+    }),
   getRelaySwitchHistory: (limit: number) =>
     __TAURI_INVOKE<SwitchHistoryPage>('get_relay_switch_history', { limit }),
   listTunBypassApps: () =>
@@ -99,6 +128,16 @@ export const commands = {
   getTunSettings: () => __TAURI_INVOKE<TunSettings>('get_tun_settings'),
   saveTunSettings: (expected: TunSettings, settings: TunSettings) =>
     __TAURI_INVOKE<null>('save_tun_settings', { expected, settings }),
+  saveProfileTunScope: (
+    profile: string,
+    expected: ProfileTunScope,
+    scope: ProfileTunScope,
+  ) =>
+    __TAURI_INVOKE<null>('save_profile_tun_scope', {
+      profile,
+      expected,
+      scope,
+    }),
   probeListener: (request: ListenerProbe) =>
     __TAURI_INVOKE<ListenerProbeOutcome>('probe_listener', { request }),
   saveProxyPorts: (settings: ProxyPortSettings) =>
@@ -359,6 +398,23 @@ export type AutoProxy = {
 
 export type CampusRoute = 'connected' | 'conflict' | 'inactive' | 'unknown'
 
+export type CampusSplit = {
+  state?: SplitState
+  routes?: number
+  monitored?: number
+  providers?: number
+  unresolved?: number
+  windows_unresolved?: number
+  campus_unresolved?: number
+  pending?: boolean
+  campus_pending?: number
+  logs_available?: boolean
+  campus_online?: boolean
+  counters?: SplitCounters
+  controllable?: boolean
+  observed?: number
+}
+
 export type CampusStage =
   | 'disabled'
   | 'checking'
@@ -600,6 +656,7 @@ export type IVerge_Deserialize = {
   relay_exclude_hong_kong?: boolean | null
   relay_exclude_macau?: boolean | null
   relay_tun_bypass_apps?: string[] | null
+  relay_tun_scopes?: { [key in string]: ProfileTunScope } | null
   relay_strategy?: LineStrategy | null
   relay_visual_rules?: { [key in string]: VisualRoute[] } | null
   proxy_layout_column?: number | null
@@ -696,6 +753,7 @@ export type IVerge_Serialize = {
   relay_exclude_hong_kong: boolean | null
   relay_exclude_macau: boolean | null
   relay_tun_bypass_apps?: string[] | null
+  relay_tun_scopes?: { [key in string]: ProfileTunScope } | null
   relay_strategy?: LineStrategy | null
   relay_visual_rules?: { [key in string]: VisualRoute[] } | null
   proxy_layout_column: number | null
@@ -964,6 +1022,14 @@ export type NoticeStatus =
   | 'mixed_port::fallback'
   | 'mixed_port::fallback_error'
 
+export type PathPreview = {
+  source: RuleSource
+  position: number | null
+  kind: string
+  target: string | null
+  partial: boolean
+}
+
 export type PendingAction =
   | 'install'
   | 'uninstall'
@@ -1009,6 +1075,7 @@ export type PrfItem_Deserialize = {
   url?: string | null
   selected?: PrfSelected[] | null
   smart_group?: string | null
+  relay_groups?: { [key in string]: RelayGroupPolicy } | null
   extra?: PrfExtra | null
   updated?: number | null
   option?: PrfOption_Deserialize | null
@@ -1025,6 +1092,7 @@ export type PrfItem_Serialize = {
   url?: string | null
   selected?: PrfSelected[] | null
   smart_group?: string | null
+  relay_groups?: { [key in string]: RelayGroupPolicy } | null
   extra?: PrfExtra | null
   updated: number | null
   option?: PrfOption_Serialize | null
@@ -1149,6 +1217,13 @@ export type ProfilePatch_Serialize = {
 export type ProfileSelection = {
   current?: string | null
 }
+
+export type ProfileTunScope =
+  | { mode: 'inherit' }
+  | { mode: 'off' }
+  | { mode: 'dns' }
+  | { mode: 'custom'; routes: string[] }
+  | { mode: 'global' }
 
 export type ProfileUpdatePayload = {
   uid: string
@@ -1297,6 +1372,22 @@ export type ProxyViewV1_Serialize = {
   providers: ProxyProviderView_Serialize[]
 }
 
+export type RelayGroupPolicy = {
+  strategy: LineStrategy | null
+  holdSeconds: number
+  locked: boolean
+}
+
+export type RelayGroupStatus = {
+  group: string
+  policy: RelayGroupPolicy | null
+  node: string | null
+  quality: LineQuality | null
+  surveySeconds: number | null
+  holdRemaining: number
+  stage: RelayMonitorStage
+}
+
 export type RelayMonitorStage = 'idle' | 'waiting' | 'monitoring'
 
 export type RelayMonitorStatus = {
@@ -1307,6 +1398,7 @@ export type RelayMonitorStatus = {
   group: string | null
   stage: RelayMonitorStage
   node: string | null
+  groups: RelayGroupStatus[]
 }
 
 export type RelayProxyOwner =
@@ -1329,6 +1421,14 @@ export type RouteProbe = {
 }
 
 export type RoutingMode = 'rule' | 'global' | 'direct'
+
+export type RuleSource =
+  | 'mode'
+  | 'mesh'
+  | 'custom'
+  | 'bypass'
+  | 'profile'
+  | 'unknown'
 
 export type RunStateView = {
   mode: RunningMode
@@ -1396,6 +1496,25 @@ export type SiteUsageRow = {
   proxy_up: number | null
   proxy_down: number | null
 }
+
+export type SplitAction = 'pause' | 'resume' | 'fixed'
+
+export type SplitCounters = {
+  switches?: number
+  recoveries?: number
+  failed_switches?: number
+  resource_refreshes?: number
+}
+
+export type SplitState =
+  | 'missing'
+  | 'otherProfile'
+  | 'starting'
+  | 'idle'
+  | 'active'
+  | 'retry'
+  | 'paused'
+  | 'stale'
 
 export type SshUpdateStatus = 'available' | 'notListed' | 'unavailable'
 
@@ -1487,7 +1606,7 @@ export type ValidationOutcome =
   | { status: 'skipped'; reason: ValidationSkipReason }
   | { status: 'busy' }
 
-export type ValidationSkipReason = 'exiting' | 'debounced'
+export type ValidationSkipReason = 'exiting' | 'debounced' | 'cancelled'
 
 export type VergeEventPayloads = {
   'verge://refresh-clash-config': null
