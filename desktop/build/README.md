@@ -7,9 +7,9 @@ Run these commands in PowerShell 7 from the repository's `desktop` directory. Pr
 .\build\package.ps1
 ```
 
-Pass `-SevenZip "C:\path\to\7z.exe"` to setup when 7-Zip is outside PATH and the usual install location. Setup verifies the input archive hashes before use. It provisions Node 26.13.0, pnpm 12.16.1, Rust 1.99.1 and NSIS 3.13 within `.buildcache`. It reads the upstream installer as an archive. Package builds the optional private service helpers first, builds the TypeScript frontend and Rust application from the local fork, and then invokes the pinned Tauri NSIS template with RelayPilot's launch and upgrade hooks. The release build uses 16 codegen units, optimization level 2, no LTO, and no Rust debug information. An unsigned Windows installer is written to `.buildcache\target\release\bundle\nsis\RelayPilot_4.0.0-beta.1_x64-setup.exe`.
+Pass `-SevenZip "C:\path\to\7z.exe"` to setup when 7-Zip is outside PATH and the usual install location. Setup verifies the input archive hashes before use. It provisions Node 26.13.0, pnpm 12.16.1, Rust 1.99.1 and NSIS 3.13 within `.buildcache`. It reads the upstream installer as an archive. Package builds the optional private service helpers first, builds the TypeScript frontend and Rust application from the local fork, and then invokes the pinned Tauri NSIS template with RelayPilot's launch and upgrade hooks. The release build uses 16 codegen units, optimization level 2, no LTO, and no Rust debug information. An unsigned Windows installer is written to `.buildcache\target\release\bundle\nsis\RelayPilot_4.0.0_x64-setup.exe`.
 
-Ordinary builds stay local. The [offline UI preview](../client/preview/README.md) has a separate entry point and mock data. Keep the 4.0 beta installer on a disposable Windows test machine or VM. The beta is distributed manually as a GitHub prerelease, with no updater manifest or Latest promotion. To publish the verified installer and preserve the signed update channel, see [Publish a Windows release](#publish-a-windows-release).
+Ordinary builds stay local. The [offline UI preview](../client/preview/README.md) has a separate entry point and mock data. Test installation and routing changes on a separate Windows machine or VM. See [Publish a Windows release](#publish-a-windows-release) for manual downloads and [Optional signed update](#optional-signed-update) to advance the in-app update channel.
 
 | Component | Source or location |
 | --- | --- |
@@ -120,7 +120,7 @@ Run as a normal user:
 ```powershell
 .\build\setup.ps1 -Offline -SevenZip 'C:\Program Files\7-Zip\7z.exe'
 .\build\package.ps1 -Offline
-.\build\verify-package.ps1 -Installer '.\.buildcache\target\release\bundle\nsis\RelayPilot_3.1.1_x64-setup.exe'
+.\build\verify-package.ps1 -Installer '.\.buildcache\target\release\bundle\nsis\RelayPilot_4.0.0_x64-setup.exe'
 ```
 
 Setup reports the missing filename if a required archive was not copied. This mode builds a new executable from source. The source archive intentionally excludes the multi-gigabyte caches and Windows SDK. For air-gapped end-user installations, preinstall the Microsoft WebView2 Evergreen runtime using Microsoft's standalone installer. The small bootstrapper embedded in the RelayPilot installer requires a network connection on machines missing WebView2.

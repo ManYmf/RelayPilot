@@ -19,6 +19,15 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v4.0.0 · Windows 正式版
+
+- 新增「网络主页」，分别控制系统代理与 TUN，查看校园网络和远程连接状态。
+- 新增「网络诊断」，可按域名或应用查看规则预测，和内核的实际连接对照。
+- 支持按订阅设置 TUN 接管范围，并为多个业务组单独设置锁定和节点保持时间。
+- 优化选线恢复，减少订阅切换时手动选择被覆盖的情况。
+- 新增按应用汇总近期流量的视图，保留原有网站用量统计。
+- 修复内核停止时修改 TUN 设置可能意外重启内核或在下次启动时重新接管的问题。
+
 ## v3.1.1 · Windows 正式版
 
 - 新增一键安装，双击安装包即可按默认设置安装或在原目录升级，完成后自动打开客户端。
